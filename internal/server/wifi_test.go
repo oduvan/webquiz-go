@@ -25,6 +25,25 @@ func wifiServer(t *testing.T, content string) (*testutil.TestServer, string) {
 	return testutil.StartServer(t, testutil.Options{ServerOptions: server.Options{WiFiConfig: path}}), path
 }
 
+var wifiRoutes = []string{
+	"GET /api/files/wifi", "PUT /api/files/wifi", "GET /api/files/wifi/text", "POST /api/files/wifi/networks",
+	"GET /api/files/wifi/networks/school/text", "PUT /api/files/wifi/networks/school",
+	"DELETE /api/files/wifi/networks/school", "POST /api/files/wifi/networks/school/use",
+}
+
+// saveNetwork writes a file into the folder of saved networks.
+func saveNetwork(t *testing.T, wifiConf, name, content string) string {
+	t.Helper()
+	path := filepath.Join(filepath.Dir(wifiConf), "wifi", name+".conf")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestWiFiSettingsAreOnlyOnTheRaspberryPi(t *testing.T) {
 	t.Parallel()
 	ts := testutil.StartServer(t, testutil.Options{})
@@ -32,9 +51,10 @@ func TestWiFiSettingsAreOnlyOnTheRaspberryPi(t *testing.T) {
 		t.Errorf("boot data %v", boot)
 	}
 	admin := ts.AdminClient(t, "test123")
-	for _, res := range []*testutil.Response{admin.GetJSON(t, "/api/files/wifi"), admin.Put(t, "/api/files/wifi", map[string]any{"ssid": "a"})} {
-		if res.Status != 404 || res.JSON(t)["error"] == nil {
-			t.Errorf("%d %s", res.Status, res.Body)
+	for _, route := range wifiRoutes {
+		method, path, _ := strings.Cut(route, " ")
+		if res := admin.Do(t, method, path, map[string]any{"ssid": "a"}); res.Status != 404 || res.JSON(t)["error"] == nil {
+			t.Errorf("%s: %d %s", route, res.Status, res.Body)
 		}
 	}
 }
@@ -42,11 +62,17 @@ func TestWiFiSettingsAreOnlyOnTheRaspberryPi(t *testing.T) {
 func TestWiFiSettingsNeedTheAdmin(t *testing.T) {
 	t.Parallel()
 	ts, path := wifiServer(t, wifiFile)
-	if res := ts.GetJSON(t, "/api/files/wifi"); res.Status != 401 {
-		t.Errorf("GET without a login: %d %s", res.Status, res.Body)
+	const school = "SSID=school\nPASSWORD=school-secret\n"
+	schoolPath := saveNetwork(t, path, "school", school)
+	for _, route := range wifiRoutes {
+		method, address, _ := strings.Cut(route, " ")
+		res := ts.Do(t, method, address, map[string]any{"ssid": "evil", "password": "12345678", "address": "automatic"})
+		if res.Status != 401 || strings.Contains(res.Text(), "secret") {
+			t.Errorf("%s without a login: %d %s", route, res.Status, res.Body)
+		}
 	}
-	if res := ts.Put(t, "/api/files/wifi", map[string]any{"ssid": "evil", "password": "12345678", "address": "automatic"}); res.Status != 401 {
-		t.Errorf("PUT without a login: %d %s", res.Status, res.Body)
+	if got := readTestFile(t, schoolPath); got != school {
+		t.Errorf("the saved network changed: %s", got)
 	}
 	if res := ts.AdminClient(t, "test123").GetJSON(t, "/api/files/wifi", testutil.FromIP("8.8.8.8")); res.Status != 403 {
 		t.Errorf("GET from the internet: %d %s", res.Status, res.Body)
@@ -67,7 +93,8 @@ func TestWiFiSettingsLoadAndSave(t *testing.T) {
 
 	admin := ts.AdminClient(t, "test123")
 	res := admin.GetJSON(t, "/api/files/wifi")
-	want := `{"path":` + jsonText(path) + `,"settings":{"ssid":"home","password_set":true,"address":"automatic","ip":"","gateway":"","dns":"","prefix":"","hotspot_ssid":"quiz","hotspot_password_set":true}}`
+	want := `{"path":` + jsonText(path) + `,"settings":{"ssid":"home","password_set":true,"address":"automatic","ip":"","gateway":"","dns":"","prefix":"","hotspot_ssid":"quiz","hotspot_password_set":true},` +
+		`"folder":` + jsonText(filepath.Join(filepath.Dir(path), "wifi")) + `,"networks":[]}`
 	if res.Status != 200 || string(res.Body) != want {
 		t.Errorf("%d %s\nwant %s", res.Status, res.Body, want)
 	}
@@ -108,5 +135,91 @@ func TestWiFiSettingsRefused(t *testing.T) {
 	}
 	if got := readTestFile(t, path); got != wifiFile {
 		t.Errorf("a refused save changed the file: %s", got)
+	}
+}
+
+func TestWiFiTextOfTheFile(t *testing.T) {
+	t.Parallel()
+	ts, path := wifiServer(t, wifiFile)
+	admin := ts.AdminClient(t, "test123")
+	if res := admin.GetJSON(t, "/api/files/wifi/text"); res.Status != 200 || res.JSON(t)["content"] != wifiFile {
+		t.Errorf("%d %s", res.Status, res.Body)
+	}
+	text := "# room 5\nSSID='by hand'\nPASSWORD='hand-secret'\n"
+	res := admin.Put(t, "/api/files/wifi", map[string]any{"content": text})
+	if res.Status != 200 || strings.Contains(res.Text(), "secret") || res.JSON(t)["settings"].(map[string]any)["ssid"] != "by hand" {
+		t.Errorf("%d %s", res.Status, res.Body)
+	}
+	res = admin.Put(t, "/api/files/wifi", map[string]any{"content": text + "reboot\n"})
+	if res.Status != 400 || !strings.Contains(jsonText(res.JSON(t)["errors"]), "Line 4: ") {
+		t.Errorf("%d %s", res.Status, res.Body)
+	}
+	if got := readTestFile(t, path); got != text {
+		t.Errorf("file:\n%s", got)
+	}
+}
+
+func TestWiFiSavedNetworks(t *testing.T) {
+	t.Parallel()
+	ts, path := wifiServer(t, wifiFile)
+	saveNetwork(t, path, "office", "SSID=office\nPASSWORD=office-secret\n")
+	admin := ts.AdminClient(t, "test123")
+	// networks describes the list in a reply: "name:use"
+	networks := func(res *testutil.Response) string {
+		t.Helper()
+		if res.Status != 200 || strings.Contains(res.Text(), "secret") {
+			t.Fatalf("%d %s", res.Status, res.Body)
+		}
+		out := []string{}
+		for _, item := range res.JSON(t)["networks"].([]any) {
+			network := item.(map[string]any)
+			out = append(out, network["name"].(string)+":"+network["use"].(string))
+		}
+		return strings.Join(out, " ")
+	}
+	if got := networks(admin.GetJSON(t, "/api/files/wifi")); got != "office:" {
+		t.Errorf("got %s", got)
+	}
+
+	res := admin.PostJSON(t, "/api/files/wifi/networks", map[string]any{"name": "", "ssid": "School 5", "password": "school-secret", "address": "automatic"})
+	if got := networks(res); got != "School-5: office:" || res.JSON(t)["name"] != "School-5" {
+		t.Errorf("got %s", res.Body)
+	}
+	if got := networks(admin.Put(t, "/api/files/wifi/networks/School-5", map[string]any{"content": "SSID='School'\nPASSWORD='new-secret'\n"})); got != "School-5: office:" {
+		t.Errorf("got %s", got)
+	}
+	if res := admin.GetJSON(t, "/api/files/wifi/networks/School-5/text"); res.JSON(t)["content"] != "SSID='School'\nPASSWORD='new-secret'\n" {
+		t.Errorf("%d %s", res.Status, res.Body)
+	}
+
+	// The network that the device had is not lost
+	res = admin.PostJSON(t, "/api/files/wifi/networks/School-5/use", nil)
+	if got := networks(res); got != "School-5:in_use home: office:" || !strings.Contains(res.JSON(t)["message"].(string), `in the list as "home"`) {
+		t.Errorf("got %s", res.Body)
+	}
+	want := "SSID='School'\nPASSWORD='new-secret'\nHOTSPOT_SSID='quiz'\nHOTSPOT_PASSWORD='hotspot-secret'\n"
+	if got := readTestFile(t, path); got != want {
+		t.Errorf("wifi.conf:\n%s", got)
+	}
+	if got := networks(admin.Delete(t, "/api/files/wifi/networks/office")); got != "School-5:in_use home:" {
+		t.Errorf("got %s", got)
+	}
+
+	for route, status := range map[string]int{
+		"DELETE /api/files/wifi/networks/office": 404, "GET /api/files/wifi/networks/office/text": 404,
+		"POST /api/files/wifi/networks/office/use": 404, "GET /api/files/wifi/networks/..%2Fwifi/text": 400,
+		"DELETE /api/files/wifi/networks/..%2F..%2Fwebquiz": 400,
+	} {
+		method, address, _ := strings.Cut(route, " ")
+		if res := admin.Do(t, method, address, nil); res.Status != status || res.JSON(t)["error"] == nil {
+			t.Errorf("%s: %d %s", route, res.Status, res.Body)
+		}
+	}
+	res = admin.PostJSON(t, "/api/files/wifi/networks", map[string]any{"name": "home", "ssid": "x", "password": "12345678", "address": "automatic"})
+	if res.Status != 400 || !strings.Contains(res.JSON(t)["error"].(string), "already") {
+		t.Errorf("%d %s", res.Status, res.Body)
+	}
+	if log := readTestFile(t, ts.Server.LogFile()); strings.Contains(log, "secret") {
+		t.Errorf("a password in the log:\n%s", log)
 	}
 }

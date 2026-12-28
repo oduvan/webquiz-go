@@ -1,14 +1,15 @@
-// Package wifi reads and changes wifi.conf, the Wi-Fi settings of a Raspberry
-// Pi with the ready-made image (https://github.com/oduvan/webquiz-ansible).
+// Package wifi reads and changes the Wi-Fi settings of a Raspberry Pi with the
+// ready-made image (https://github.com/oduvan/webquiz-ansible): wifi.conf, and
+// the folder of saved networks next to it (networks.go).
 //
 // The device reads the file once, when it starts (start-hotspot.sh): it joins
 // the network SSID, and when that fails, or when there is no SSID, it makes
-// its own network HOTSPOT_SSID. This package only changes the file. It never
+// its own network HOTSPOT_SSID. This package only changes the files. It never
 // touches the network itself.
 //
 // The device runs the file as a shell script with root rights. So every value
-// that Save writes is checked and put in single quotes, and the file manager
-// has a form for these settings and no text editor.
+// that Save writes is checked and put in single quotes, and a text that a
+// person wrote (text.go) is saved only when it does nothing but set values.
 package wifi
 
 import (
@@ -102,9 +103,8 @@ func Save(path string, change Change) (saved Settings, problems []string, err er
 	return settingsOf(values), nil, nil
 }
 
-// readFile returns the text of the file with Unix line ends and without a
-// byte order mark: a file edited on Windows may have both, and the shell of
-// the device would take them as part of the values. A missing file is "".
+// readFile returns the text of the file, normalized: a file edited on Windows
+// may have other line ends and a byte order mark. A missing file is "".
 func readFile(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -113,8 +113,7 @@ func readFile(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text := strings.TrimPrefix(string(data), "\ufeff")
-	return strings.ReplaceAll(text, "\r\n", "\n"), nil
+	return normalize(string(data)), nil
 }
 
 // replaceFile writes the new file next to the old one and then swaps them, so

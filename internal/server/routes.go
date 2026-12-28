@@ -76,8 +76,15 @@ func (s *Server) routes() http.Handler {
 	handle("GET /api/files/{type}/view/{filename}", adminOnly, s.filesView)
 	handle("GET /api/files/{type}/download/{filename}", adminOnly, s.filesDownload)
 	handle("PUT /api/files/quizzes/save/{filename}", adminOnly, s.filesSaveQuiz)
-	handle("GET /api/files/wifi", adminOnly, s.filesWiFi) // wifi.go
-	handle("PUT /api/files/wifi", adminOnly, s.filesSaveWiFi)
+	// The Wi-Fi tab (wifi.go)
+	handle("GET /api/files/wifi", adminOnly, s.wifiRoute(s.filesWiFi))
+	handle("PUT /api/files/wifi", adminOnly, s.wifiRoute(s.filesSaveWiFi))
+	handle("GET /api/files/wifi/text", adminOnly, s.wifiRoute(s.filesWiFiText))
+	handle("POST /api/files/wifi/networks", adminOnly, s.wifiRoute(s.filesAddWiFiNetwork))
+	handle("GET /api/files/wifi/networks/{name}/text", adminOnly, s.wifiRoute(s.filesWiFiNetworkText))
+	handle("PUT /api/files/wifi/networks/{name}", adminOnly, s.wifiRoute(s.filesSaveWiFiNetwork))
+	handle("DELETE /api/files/wifi/networks/{name}", adminOnly, s.wifiRoute(s.filesDeleteWiFiNetwork))
+	handle("POST /api/files/wifi/networks/{name}/use", adminOnly, s.wifiRoute(s.filesUseWiFiNetwork))
 
 	// Live stats
 	handle("GET /live-stats/{$}", localOnly, s.serveLiveStatsPage) // pages.go

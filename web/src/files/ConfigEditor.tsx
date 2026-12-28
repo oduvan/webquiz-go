@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getWithSession, readJson, sendJson } from './api';
 import { filesText as T } from './texts';
-import { inputClass, Message, primaryButton } from './ui';
+import { inputClass, Message, primaryButton, ViewToggle } from './ui';
 
 // The values of the config form.
 interface ConfigFormData {
@@ -159,24 +159,21 @@ function ConfigEditor(props: { path: string; content: string; data: ConfigFormDa
     }
   };
 
-  const toggleClass = (active: boolean) =>
-    'cursor-pointer border border-[var(--border)] px-4 py-1.5 ' +
-    (active ? 'bg-blue-600 text-white' : 'bg-[var(--card)] text-[var(--fg)]');
-
   return (
     <div id="config-tab">
       <div className="my-3 font-bold">
         {T.configFile} <span id="config-file-path" className="font-normal opacity-70">{props.path}</span>
       </div>
 
-      <div className="config-view-toggle mb-3 flex">
-        <button type="button" data-view="form" className={toggleClass(view === 'form') + ' rounded-l'} onClick={() => switchView('form')}>
-          {T.formView}
-        </button>
-        <button type="button" data-view="yaml" className={toggleClass(view === 'yaml') + ' rounded-r'} onClick={() => switchView('yaml')}>
-          {T.yamlView}
-        </button>
-      </div>
+      <ViewToggle
+        className="config-view-toggle"
+        view={view}
+        views={[
+          ['form', T.formView],
+          ['yaml', T.yamlView],
+        ]}
+        onChange={switchView}
+      />
 
       {view === 'form' ? (
         <div id="config-form-view">

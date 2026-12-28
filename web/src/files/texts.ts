@@ -92,9 +92,29 @@ export const filesText = {
   error: (text: string) => `Error: ${text}`,
 
   // Wi-Fi (only on a Raspberry Pi with the ready-made image)
-  wifiFile: 'Wi-Fi settings file:',
   wifiIntro:
-    'The Raspberry Pi reads these settings when it starts. First it tries to join the Wi-Fi network. If that does not work, or no network is set, it makes its own network (hotspot).',
+    'When the Raspberry Pi starts, it tries to join the network of its active settings. If that does not work, or no network is set, it makes its own network (hotspot). The saved networks are a list to choose from: the Raspberry Pi does not try them by itself.',
+  wifiActive: 'Active settings',
+  wifiNoNetwork: 'no Wi-Fi network',
+  wifiAutomaticAddress: 'automatic address',
+  wifiFixedAddress: (ip: string) => `fixed address ${ip}`,
+  wifiSavedNetworks: 'Saved networks:',
+  wifiNoSaved: 'There are no saved networks yet.',
+  wifiInUse: 'in use',
+  wifiDiffers: 'in use with other settings',
+  wifiUse: 'Use',
+  wifiUseTitle: 'Put this network into the active settings',
+  wifiDelete: 'Delete',
+  wifiDeleteQuestion: (name: string) => `Delete the saved network "${name}"?`,
+  wifiAdd: '+ Add a network',
+  wifiNewNetwork: 'New network',
+  wifiSavedNetwork: (name: string) => `Saved network: ${name}`,
+  wifiName: 'Name in the list:',
+  wifiNameNote: 'Letters a-z, digits, dot, dash and underscore. Leave it empty to make it from the name of the Wi-Fi network.',
+  wifiFile: 'File:',
+  wifiTextView: 'Text',
+  wifiTextNote:
+    "The whole file, with the passwords. Write each setting on its own line as NAME='value'. WebQuiz checks the text before it saves it.",
   wifiLoading: 'Loading Wi-Fi settings...',
   wifiFailedToLoad: 'Failed to load the Wi-Fi settings',
   wifiFailedToSave: 'Failed to save the Wi-Fi settings',
@@ -119,6 +139,7 @@ export const filesText = {
   wifiHotspotOpen: 'Open hotspot, without a password',
   wifiShowPasswords: 'Show passwords',
   wifiSave: '💾 Save Wi-Fi settings',
+  wifiSaveNetwork: '💾 Save network',
   wifiNewAddress: (ip: string) => `After the restart, open http://${ip}/admin/`,
 
   // Transfer

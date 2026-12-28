@@ -127,12 +127,12 @@ Every time the Raspberry Pi starts, it does this:
 2. If this does not work, or no network is set, it makes its own Wi-Fi network (a *hotspot*). The hotspot has the name from the settings. Without such a name it is called **`webquiz-setup`** and has no password.
 3. It starts WebQuiz. This happens in every case, so you can always open the admin panel.
 
-There are three ways to change the settings. All of them change the same file, `wifi.conf` on the `data` partition.
+There are three ways to change the settings. All of them change the same files on the `data` partition: `wifi.conf` has the active settings, and the folder `wifi/` has the networks you saved, one file for each. The device reads only `wifi.conf` when it starts. It does not try the saved networks by itself.
 
 | Way | When to use it |
 |-----|----------------|
 | The setup page | A new device, or a device that cannot join its network any more |
-| The **Wi-Fi** tab of the file manager | The device works, and you want to change the network, the password or the hotspot |
+| The **Wi-Fi** tab of the file manager | The device works, and you want to change its settings, or to choose another saved network |
 | The file `wifi.conf` | You have the SD card in your computer |
 
 #### The Setup Page
@@ -157,19 +157,34 @@ The setup page has no password: everybody who joins the hotspot can change the n
 
 Open the file manager (`http://<address of the device>/files/`), enter the master key and choose the **📶 Wi-Fi** tab. The tab appears only on a Raspberry Pi with the ready-made image, in WebQuiz newer than 2.1.0.
 
+At the top is the list:
+- **Active settings** — what the device uses when it starts (`wifi.conf`).
+- **Saved networks** — the same list as on the setup page. Next to each network you see its address, automatic or fixed, and whether it is in use.
+
+Press a name to change it. The buttons do this:
+- **Use** puts a saved network into the active settings. The hotspot stays as it is. If the network the device used before is not in the list, WebQuiz adds it, so you can go back to it later.
+- **Add a network** makes a new saved network, for example for another school. It does not change the active settings.
+- **Delete** removes a network from the list. The active settings stay.
+
+"In use with other settings" means that the active settings have the same network, but another password or address. Press **Use** if the saved one is right.
+
+Everything below the list belongs to the chosen settings. You can change them in two ways, as on the **Config** tab: **Form** has a field for each setting, and **Text** shows the whole file.
+
 **Join a Wi-Fi network:**
 - **Network name** and **Password** — the Wi-Fi network the device joins. The network must have a password. Leave the name empty if the device should only make its own hotspot.
 - **Automatic address** — the router gives the address.
 - **Fixed address** — the address is always the same. Enter the IP address of the Raspberry Pi, the address of the router and the DNS server. Leave the prefix length at 24: it is right for almost every home and school network.
 
-**Own network (hotspot):**
+**Own network (hotspot)**, only in the active settings:
 - **Hotspot name** and **Password** — the network the device makes when it cannot join the Wi-Fi network, or when no network is set. With an empty name, the device makes the open network `webquiz-setup` in this case.
 - **Open hotspot, without a password** — everybody nearby can join the hotspot.
+
+**The Text view** shows the file as it is, with your notes (lines that start with `#`) and with the passwords, so do not open it on a projector. The next section explains the format. WebQuiz checks every line before it saves: the device runs this file when it starts, so only the settings from this guide and notes are allowed, and commands are refused. The message names the line with the mistake.
 
 Press **Save Wi-Fi settings**. The running quiz is not stopped, and the device stays on its current network. The new settings work after you turn the Raspberry Pi off and on.
 
 Good to know:
-- The page never shows the saved passwords. An empty password field with the text "Saved. Leave empty to keep it" means that the password is there. If you change the network name, enter the password of the new network.
+- The form never shows the saved passwords. An empty password field with the text "Saved. Leave empty to keep it" means that the password is there. If you change the network name, enter the password of the new network.
 - The tab checks how the values are written, but it does not try to join the network. If there is a mistake in the name or the password, the device cannot join after the restart and makes its hotspot. Join the hotspot and correct the settings on the setup page or on this tab at `http://10.42.0.1/files/`.
 - With a fixed address, the message after saving shows the address to open after the restart.
 
@@ -249,9 +264,9 @@ You can open the `data` partition on any computer: turn the Raspberry Pi off and
 
 | File / Folder | What it is |
 |-------------------------|------------------------------------------------------------|
-| `wifi.conf` | Wi-Fi settings |
+| `wifi.conf` | The active Wi-Fi settings |
 | `wifi.conf.example` | A template for `wifi.conf` with explanations |
-| `wifi/` | Networks that you saved on the setup page |
+| `wifi/` | Saved networks, one file for each, in the same format |
 | `webquiz/server.conf` | The configuration file of WebQuiz. On a teacher's computer this file is called `webquiz.yaml` |
 | `webquiz/quizzes/` | Quizzes. Pictures are in `webquiz/quizzes/imgs/`, files for download are in `webquiz/quizzes/attach/` |
 | `webquiz/data/` | Results in CSV format |

@@ -58,7 +58,7 @@ func TestNoAddressGivesPrivateDataWithoutTheKey(t *testing.T) {
 	ts := serverWithSecrets(t)
 	paths := []string{
 		"/imgs", "/imgs/", "/attach", "/attach/", "/index.html", "/webquiz.yaml", "/quizzes/default.yaml", "/logs/", "/data/",
-		"/api/admin/config", "/api/files/wifi", "/api/files/csv/view/answers.csv", "/api/files/csv/download/answers.csv",
+		"/api/admin/config", "/api/files/wifi", "/api/files/wifi/text", "/api/files/wifi/networks/school/text", "/api/files/csv/view/answers.csv", "/api/files/csv/download/answers.csv",
 		"/api/files/quizzes/view/default.yaml", "/api/admin/quiz/default.yaml",
 	}
 	for _, r := range pythonRoutes {

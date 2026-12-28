@@ -531,6 +531,9 @@ async function wifiTab(browser: Browser): Promise<void> {
       'wifi.conf':
         'SSID="School Wi-Fi"\nPASSWORD="secret-password"\nIPADDR="192.168.1.50"\nGATEWAY="192.168.1.1"\nDNS="8.8.8.8"\nIPPREFIX="24"\n' +
         'HOTSPOT_SSID="WebQuiz"\nHOTSPOT_PASSWORD="secret-password"\n',
+      'wifi/school.conf':
+        'SSID="School Wi-Fi"\nPASSWORD="secret-password"\nIPADDR="192.168.1.50"\nGATEWAY="192.168.1.1"\nDNS="8.8.8.8"\nIPPREFIX="24"\n',
+      'wifi/library.conf': 'SSID="Library"\nPASSWORD="secret-password"\n',
     },
     env: { WEBQUIZ_WIFI_CONF: 'wifi.conf' },
   });
@@ -541,8 +544,10 @@ async function wifiTab(browser: Browser): Promise<void> {
     await page.locator('.tab[data-tab="wifi"]').click();
     await page.locator('#wifi-ip').waitFor();
     await waitForToasts(page);
-    // Show the path that a real device has
-    await page.getByText('wifi.conf', { exact: true }).evaluate((element) => (element.textContent = '/mnt/data/wifi.conf'));
+    // Show the paths that a real device has
+    for (const name of ['wifi.conf', 'wifi']) {
+      await page.locator('#wifi-tab').getByText(name, { exact: true }).evaluate((element, text) => (element.textContent = text), '/mnt/data/' + name);
+    }
     await page.screenshot({ path: shot('file_manager_wifi.png'), fullPage: true });
     await context.close();
   } finally {

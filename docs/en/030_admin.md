@@ -218,11 +218,11 @@ WebQuiz does not keep the previous text of the configuration. Before a big chang
 
 ![Wi-Fi Tab](../imgs/file_manager_wifi.png)
 
-On a Raspberry Pi with the ready-made image, the file manager has one more tab, **📶 Wi-Fi**. Here you choose the Wi-Fi network that the device joins, an automatic or a fixed address, and the name and the password of the device's own network (hotspot).
+On a Raspberry Pi with the ready-made image, the file manager has one more tab, **📶 Wi-Fi**. It has the active settings of the device and the list of saved networks. Here you choose the Wi-Fi network that the device joins, an automatic or a fixed address, and the name and the password of the device's own network (hotspot). Each of them can be changed in a form or as text.
 
-Press **Save Wi-Fi settings**, then turn the Raspberry Pi off and on: the new settings work only after that. Saving does not stop the running quiz.
+Press **Save Wi-Fi settings**, or **Use** next to a saved network, then turn the Raspberry Pi off and on: the new settings work only after that. Saving does not stop the running quiz.
 
-Every field is described in [Wi-Fi Settings](090_raspberry.md#wi-fi-settings).
+Every field and button is described in [Wi-Fi Settings](090_raspberry.md#wi-fi-settings).
 
 #### Links at the Bottom
 

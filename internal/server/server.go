@@ -86,8 +86,9 @@ type Options struct {
 	Pages fs.FS
 	// WiFiConfig is the path of wifi.conf, the Wi-Fi settings of a Raspberry
 	// Pi with the ready-made image. The program takes it from the environment
-	// variable WEBQUIZ_WIFI_CONF, which the image sets. Empty means this
-	// computer has no such file, and the file manager has no Wi-Fi tab.
+	// variable WEBQUIZ_WIFI_CONF, which the image sets. The saved networks
+	// are in the folder "wifi" next to it. Empty means this computer has no
+	// such file, and the file manager has no Wi-Fi tab.
 	WiFiConfig string
 	// NetworkInterfaces finds the addresses shown as "URL for other
 	// devices" on the admin page (get_network_interfaces). Nil means the
@@ -191,7 +192,7 @@ type Server struct {
 	// so a test can give the save a merge that went wrong. For tests.
 	mergeHook func(original []byte, partial map[string]any) ([]byte, error)
 
-	// wifiMu lets one save of wifi.conf run at a time. It is never held
+	// wifiMu lets one request work with the Wi-Fi files at a time. It is never held
 	// together with another lock.
 	wifiMu sync.Mutex
 

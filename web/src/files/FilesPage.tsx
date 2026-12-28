@@ -5,7 +5,7 @@ import { FileList } from './FileList';
 import { FileViewerModal, type ViewTarget } from './FileViewerModal';
 import { QuizEditorModal } from './QuizEditorModal';
 import { TransferPanel } from './TransferPanel';
-import { WifiEditor } from './WifiEditor';
+import { WifiTab } from './WifiTab';
 import { getWithSession, readJson, sendJson, type FileLists, type FileType } from './api';
 import { filesText as T } from './texts';
 import { inputClass, Message, primaryButton, type MessageType } from './ui';
@@ -240,7 +240,7 @@ export function FilesPage() {
           {boot.wifi && (
             // Stays mounted for the same reason
             <div hidden={tab !== 'wifi'}>
-              <WifiEditor />
+              <WifiTab />
             </div>
           )}
           {tab !== 'config' && tab !== 'wifi' && (
