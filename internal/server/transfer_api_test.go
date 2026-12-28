@@ -350,12 +350,13 @@ func TestAdminSocketMissesNoTransferRequest(t *testing.T) {
 		err  error
 	}
 	results := make([]page, pages)
+	session := sessionHeader(t, ts)
 	var wg sync.WaitGroup
 	for i := range pages {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			results[i].conn, _, results[i].err = websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+"/ws/admin", nil)
+			results[i].conn, _, results[i].err = websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+"/ws/admin", &websocket.DialOptions{HTTPHeader: session})
 		})
 	}
 	for i := range offers {

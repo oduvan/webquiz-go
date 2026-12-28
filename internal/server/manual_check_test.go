@@ -308,12 +308,12 @@ func TestManualCheckFalseKeepsChoiceQuestion(t *testing.T) {
 func TestManualQuestionIsATextQuestionOnThePage(t *testing.T) {
 	t.Parallel()
 	ts := startManual(t, manualOptions{})
-	page := ts.GetJSON(t, "/").Text()
-	if !strings.Contains(page, `"type":"text"`) {
-		t.Error("the manual question is not a text question on the quiz page")
+	question := jsonText(studentQuestions(t, ts)[0])
+	if !strings.Contains(question, `"type":"text"`) {
+		t.Errorf("the manual question is not a text question on the quiz page: %s", question)
 	}
 	// The sample answer for the teacher never reaches the student page
-	if strings.Contains(page, "Rayleigh scattering") {
+	if strings.Contains(question+ts.GetJSON(t, "/").Text(), "Rayleigh scattering") {
 		t.Error("the sample answer is on the student page")
 	}
 }

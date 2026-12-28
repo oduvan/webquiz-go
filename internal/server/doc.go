@@ -61,6 +61,8 @@
 //     makes a log file when the server could not start.
 //     startup_log.go: the environment lines the log starts with.
 //   - files.go: the file manager API (list, view, download, save a quiz).
+//   - wifi.go: the Wi-Fi settings of a Raspberry Pi in the file manager
+//     (internal/wifi), only when Options.WiFiConfig is set.
 //   - transfer_handlers.go: file transfer between servers (internal/transfer).
 //
 // Rules for handlers:

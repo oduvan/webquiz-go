@@ -120,9 +120,27 @@ The admin panel shows:
 - The list of available quizzes with the current quiz highlighted
 - Buttons to switch, edit, duplicate, or delete quizzes
 - The local network URL for other devices to connect
-- Quick links to **File Manager** and **Live Stats** at the bottom
+- Quick links to **File Manager**, **Live Stats** and the answer review page at the bottom
 - The current WebQuiz version and a link to the documentation
 - A theme switcher (sun/moon icon) in the top-right corner for dark/light mode
+
+On this computer the panel opens without a key. The panel itself is in Ukrainian; every button is described in [Administrative Interface](030_admin.md).
+
+---
+
+### Before the First Lesson
+
+1. **Change the master key.** From any other device, the admin panel asks for the master key. A new installation has the key `a1`, which is written in this guide, so students can find it. On the admin panel open **File Manager → Config → YAML**, change `a1` after `master_key:` to your own key, press **Save Configuration** and start WebQuiz again. If the key has only digits, put it in quotes: `master_key: "2468"`.
+2. **Find the address for students.** It is at the bottom of the admin panel, in the block **"URL для доступу з інших пристроїв"** (URL for access from other devices), for example `http://192.168.1.100:8080/`. The menu of the desktop version shows it too.
+3. **Open this address on a phone** that is on the same Wi-Fi. You should see the registration form.
+
+If the page does not open on the phone:
+
+- Check that the phone and the computer are on the same network. A guest Wi-Fi network often does not let devices see each other.
+- Check the firewall on the computer. Windows asks about it when WebQuiz starts for the first time: allow access for **private networks**. On macOS, answer **Allow** when it asks about incoming connections.
+- Check that you typed the whole address, with `http://` and the port `:8080`.
+
+Which other settings there are, and how to change them, is described in [Configuration](040_config.md).
 
 ---
 
@@ -139,7 +157,25 @@ They are used to store configuration, results, and diagnostic information.
 | **logs/** | Directory containing application logs. Records messages about launches, errors, or warnings. If something goes wrong during testing, these files will help identify the cause. |
 | **static/** | Contains the quiz page that students see. Typically, you don't need to edit these files. |
 
-To keep these files in another folder, set the environment variable `WEBQUIZ_BINARY_DIR` to that folder before you start the program.
+On Windows, the installer puts the program into `C:\Users\<your name>\AppData\Local\Programs\WebQuiz`, or into `C:\Program Files\WebQuiz` when you install it for all users. The files from the table are in the same folder. You can choose another folder during the installation.
+
+To keep these files in another folder, set the environment variable `WEBQUIZ_BINARY_DIR` to that folder before you start the program. The folder must exist.
+
+---
+
+### Updating to a New Version
+
+The admin panel shows **"Update available"** at the bottom when a newer version is published. To see this, the device where you open the panel needs internet.
+
+1. Stop WebQuiz: **Quit** in the tray menu, or **Ctrl+C** in the console version.
+2. Download the new file from the [Releases](https://github.com/oduvan/webquiz-go/releases) page.
+3. Put it in the place of the old one:
+   - **Windows, desktop version:** run the new `webquiz-windows-setup.exe`. It installs over the old version.
+   - **macOS, desktop version:** replace `WebQuiz.app` in its folder. macOS may ask for permission again, as after the first installation.
+   - **Linux and all console versions:** replace the program file in its folder. On macOS and Linux allow it to run again with `chmod +x`.
+4. Start WebQuiz.
+
+Your settings, quizzes and results stay, because they are separate files next to the program. Do not update in the middle of a lesson: when WebQuiz stops, the progress of the running quiz is lost. The answers that students already gave stay in the CSV files.
 
 ---
 
@@ -162,7 +198,7 @@ To take the quiz:
 
 #### If the Connection Drops
 
-Wi-Fi in a classroom is not always stable. When the student's device loses the connection to the server, the quiz page does not show an error. It shows a yellow banner at the top, **"Connection to the server lost. Retrying..."**, and keeps repeating the request every few seconds until the server answers. The chosen answer is locked while the page waits, and the quiz continues on its own once the connection is back.
+Wi-Fi in a classroom is not always stable. When the student's device loses the connection to the server, the quiz page does not show an error. It shows a yellow banner at the top, **"Connection to the server lost. Retrying..."**, and keeps repeating the request every few seconds until the server answers. The chosen answer is locked while the page waits, and the quiz continues on its own once the connection is back. The next question also comes from the server, so it opens only when there is a connection.
 
 An answer or a registration is never counted twice, even if the server got the first attempt and only the reply was lost. A page opened or reloaded while the server is unreachable also waits for the connection instead of showing the registration form again.
 
@@ -182,14 +218,62 @@ make build
 `make build-desktop` builds the desktop version as `bin/webquiz-desktop`.
 
 Additional command-line options:
-- `--config` — specify a custom configuration file path.
+- `--config` — specify a custom configuration file path. Without it, WebQuiz uses `webquiz.yaml` in its folder.
 - `--port` — the port to listen on (default: 8080).
 - `--master-key` — the master key for the admin panel.
 - `--quizzes-dir` — the folder with quiz files.
 - `--csv-dir` — define a custom location for saving results.
 - `--logs-dir` — change the folder of the log files.
+- `--static` — the folder for the quiz page.
+- `--url-format` — how the admin panel writes the address for students, for example `"http://{IP}/webquiz/"`.
 - `-d` or `--daemon` — run the server in background mode (console version only, not on Windows).
 - `--stop`, `--status` — stop or check the status of the server.
 - `--version` — print the version and exit.
+- `--help` — show all options and exit.
 
-These capabilities will come in handy if you want to use WebQuiz as part of a larger system or automatically start it when your device boots.
+An option on the command line is stronger than the same setting in `webquiz.yaml`.
+
+Environment variables:
+
+| Variable | What it does |
+|----------|--------------|
+| `WEBQUIZ_BINARY_DIR` | The folder where WebQuiz keeps `webquiz.yaml`, `quizzes/`, `data/`, `logs/` and `static/`. |
+| `WEBQUIZ_MASTER_KEY` | The master key. It is used instead of the key from `webquiz.yaml`, but `--master-key` is stronger. |
+| `WEBQUIZ_IS_BINARY` | Set it to `0` so the console version does not open the browser at start. This is useful on a computer without a screen. |
+
+---
+
+### Start WebQuiz Together with the Computer (Linux)
+
+On a Linux computer or on a Raspberry Pi with your own system, WebQuiz can start by itself every time the computer starts. The example below is for the user `pi` and the program file `/home/pi/webquiz/webquiz-linux-arm64`. Write your own user and paths.
+
+1. Create the file `/etc/systemd/system/webquiz.service`:
+   ```
+   [Unit]
+   Description=WebQuiz
+   Wants=network-online.target
+   After=network-online.target
+
+   [Service]
+   User=pi
+   Environment=WEBQUIZ_BINARY_DIR=/home/pi/webquiz
+   Environment=WEBQUIZ_IS_BINARY=0
+   ExecStart=/home/pi/webquiz/webquiz-linux-arm64
+   Restart=on-failure
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+2. Switch it on:
+   ```
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now webquiz
+   ```
+3. Check that it works:
+   ```
+   systemctl status webquiz
+   ```
+
+After you change a setting that needs a restart, run `sudo systemctl restart webquiz`.
+
+The ready-made Raspberry Pi image already does all this (see [Using Raspberry Pi](090_raspberry.md)).

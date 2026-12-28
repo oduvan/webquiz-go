@@ -354,10 +354,9 @@ func TestUpdateActiveQuizAffectsServerState(t *testing.T) {
 	if saved["title"] != "Active Quiz Updated" || question["question"] != "Updated active question?" || len(question["options"].([]any)) != 4 {
 		t.Errorf("saved file: %v", saved)
 	}
-	// The running quiz was reloaded: the quiz page carries the new question.
-	page := ts.GetJSON(t, "/")
-	if !strings.Contains(page.Text(), "Updated active question?") {
-		t.Errorf("the quiz page still shows the old quiz: %.300s", page.Body)
+	// The running quiz was reloaded: students get the new question.
+	if q := studentQuestions(t, ts)[0].(map[string]any); q["question"] != "Updated active question?" {
+		t.Errorf("students still get the old quiz: %v", q)
 	}
 }
 

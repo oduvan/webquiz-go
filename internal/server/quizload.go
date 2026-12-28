@@ -120,7 +120,7 @@ func (s *Server) loadQuestions() error {
 		s.log.Info("Multiple quiz files found but no default.yaml - admin must select quiz first")
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.writeSelectionPageLocked(files)
+		return s.writeSelectionPageLocked()
 	}
 	return nil
 }

@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readBoot, type FilesBoot } from '../shared/boot';
-import { ConfigEditor } from './ConfigEditor';
+import { ConfigTab } from './ConfigEditor';
 import { FileList } from './FileList';
 import { FileViewerModal, type ViewTarget } from './FileViewerModal';
 import { QuizEditorModal } from './QuizEditorModal';
 import { TransferPanel } from './TransferPanel';
+import { WifiEditor } from './WifiEditor';
 import { getWithSession, readJson, sendJson, type FileLists, type FileType } from './api';
 import { filesText as T } from './texts';
 import { inputClass, Message, primaryButton, type MessageType } from './ui';
 
-const boot = readBoot<FilesBoot>({ is_trusted_ip: false, config_content: null, config_path: null, config_data: null });
+const boot = readBoot<FilesBoot>({ is_trusted_ip: false, config: false, wifi: false });
 
-type Tab = FileType | 'config';
+type Tab = FileType | 'config' | 'wifi';
 const MESSAGE_MS = 5000;
 
 interface Notice {
@@ -155,12 +156,12 @@ export function FilesPage() {
     showMessage(T.refreshed, 'success');
   };
 
-  const showConfig = boot.config_path !== null;
   const tabs: { id: Tab; label: string }[] = [
     { id: 'csv', label: T.tabCsv },
     { id: 'logs', label: T.tabLogs },
     { id: 'quizzes', label: T.tabQuizzes },
-    ...(showConfig ? [{ id: 'config' as Tab, label: T.tabConfig }] : []),
+    ...(boot.config ? [{ id: 'config' as Tab, label: T.tabConfig }] : []),
+    ...(boot.wifi ? [{ id: 'wifi' as Tab, label: T.tabWifi }] : []),
   ];
   const linkClass = 'text-blue-600 hover:underline';
 
@@ -230,13 +231,19 @@ export function FilesPage() {
             ))}
           </div>
 
-          {showConfig && (
+          {boot.config && (
             // Stays mounted (hidden) so edits and the saved values survive a tab change
             <div hidden={tab !== 'config'}>
-              <ConfigEditor path={boot.config_path ?? ''} content={boot.config_content} data={boot.config_data} />
+              <ConfigTab />
             </div>
           )}
-          {tab !== 'config' && (
+          {boot.wifi && (
+            // Stays mounted for the same reason
+            <div hidden={tab !== 'wifi'}>
+              <WifiEditor />
+            </div>
+          )}
+          {tab !== 'config' && tab !== 'wifi' && (
             <div id={`${tab}-tab`} className="tab-content active">
               <FileList
                 type={tab}

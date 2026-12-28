@@ -1,8 +1,14 @@
-import { useRef, useState } from 'react';
-import type { ConfigFormData } from '../shared/boot';
-import { readJson, sendJson } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { getWithSession, readJson, sendJson } from './api';
 import { filesText as T } from './texts';
 import { inputClass, Message, primaryButton } from './ui';
+
+// The values of the config form.
+interface ConfigFormData {
+  language: unknown; // as written in the config file ("uk" when missing)
+  extra_answers_with_users_csv: boolean;
+  registration: Record<string, unknown>; // the "registration" section as written
+}
 
 interface FieldRow {
   key: number;
@@ -61,13 +67,54 @@ export function formBody(form: FormState) {
   };
 }
 
-export function ConfigEditor(props: { path: string; content: string | null; data: ConfigFormData | null }) {
+interface ConfigReply {
+  config_path: string;
+  config_content: string;
+  config_data: ConfigFormData | null;
+}
+
+// The Config tab. The page itself comes before the login, so it asks for the
+// config here. Without an answer there is no editor: saving an empty one would
+// empty the file.
+export function ConfigTab() {
+  const [config, setConfig] = useState<ConfigReply | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await getWithSession('/api/admin/config');
+        const reply = await readJson<Partial<ConfigReply> & { error?: string }>(response);
+        if (cancelled) return;
+        if (response.ok && typeof reply.config_content === 'string') setConfig(reply as ConfigReply);
+        else setError(reply.error || T.failedToLoadConfig);
+      } catch (e) {
+        if (!cancelled) setError(T.error((e as Error).message));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!config) {
+    return (
+      <div id="config-tab" className="my-3">
+        {error ? <Message type="error">{error}</Message> : T.configLoading}
+      </div>
+    );
+  }
+  return <ConfigEditor path={config.config_path} content={config.config_content} data={config.config_data} />;
+}
+
+function ConfigEditor(props: { path: string; content: string; data: ConfigFormData | null }) {
   const keyCounter = useRef(0);
   const nextKey = () => ++keyCounter.current;
 
   const [view, setView] = useState<'form' | 'yaml'>('form');
   const [form, setForm] = useState<FormState>(() => formFromData(props.data, nextKey));
-  const [yaml, setYaml] = useState(props.content ?? '');
+  const [yaml, setYaml] = useState(props.content);
   const [formDirty, setFormDirty] = useState(false);
   const [yamlDirty, setYamlDirty] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);

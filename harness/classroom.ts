@@ -10,6 +10,7 @@ import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
 import path from 'node:path';
 import { chromium, devices, type Browser, type BrowserContext, type Page, type Request, type Response } from 'playwright';
 import { WIDE_JS } from './elements';
+import { describeNetwork, Link, WeakNetwork, type NetworkSpec } from './network';
 import type { Clickable, InputField, StepRecord } from './steps';
 
 // Reads what a person would see: page text, things to click, places to type.
@@ -64,13 +65,13 @@ const STATE_JS = String.raw`() => {
 }`;
 
 // What the quiz page was told when it loaded (its boot data), for the checks:
-// the questions with their ids, the settings and the texts of the results screen.
+// the settings and the texts of the results screen. The questions come later, one by one.
 const BOOT_JS = String.raw`() => {
   const el = document.getElementById('webquiz-boot');
   if (!el) return null;
   let boot;
   try { boot = JSON.parse(el.textContent || ''); } catch (e) { return null; }
-  if (!boot || typeof boot !== 'object' || !('questions' in boot)) return null;
+  if (!boot || typeof boot !== 'object' || !('registration_fields' in boot)) return null;
   const T = boot.translations || {};
   const keys = ['result_label', 'question_header', 'your_answer_header', 'correct_header_alt', 'correct_header',
     'answers_available_later', 'explanation_title', 'submit_answer', 'register_button', 'time_is_up', 'continue_button'];
@@ -80,15 +81,6 @@ const BOOT_JS = String.raw`() => {
     state: boot.state,
     language: boot.language,
     title: boot.title,
-    questions: (boot.questions || []).map((q) => ({
-      id: q.id,
-      question: q.question === undefined ? null : q.question,
-      image: q.image === undefined ? null : q.image,
-      time_limit: q.time_limit,
-      type: q.type === 'text' ? 'text' : 'choice',
-      options: Array.isArray(q.options) ? q.options : null,
-      points: q.points,
-    })),
     registration_fields: boot.registration_fields || [],
     username_label: boot.username_label,
     show_right_answer: boot.show_right_answer,
@@ -98,9 +90,39 @@ const BOOT_JS = String.raw`() => {
   };
 }`;
 
+// Runs in every quiz page: tells the driver when all pictures of a question are really on
+// the screen (`wait`: seconds after the question; null when the student left it before that),
+// and how long the question took to open after the student's last click.
+const PICTURES_JS = String.raw`(() => {
+  let card = null, record = null, lastClick = null;
+  addEventListener('click', () => { lastClick = performance.now(); }, true);
+  const seconds = (ms) => Math.round(ms / 10) / 100;
+  const send = (wait) => { const { sent, shown, ...data } = record; record.sent = true; window.harnessPictures({ ...data, wait }); };
+  setInterval(() => {
+    const now = performance.now();
+    const box = document.querySelector('#current-question-container .current-question');
+    if (box !== card) {
+      if (record && !record.sent) send(null);
+      card = box;
+      const text = box && box.querySelector('.question-text');
+      record = box && {
+        question: text ? text.innerText.trim() : '', pictures: box.querySelectorAll('img, .picture-loading').length, broken: 0,
+        opened_after: lastClick === null ? null : seconds(now - lastClick), shown: now, sent: false,
+      };
+      lastClick = null;
+    }
+    if (!record || record.sent) return;
+    const images = [...box.querySelectorAll('img')];
+    record.broken = images.filter((img) => img.complete && !img.naturalWidth).length;
+    if (!box.querySelector('.picture-loading') && images.every((img) => img.complete && img.naturalWidth)) send(seconds(now - record.shown));
+  }, 50);
+})()`;
+
 export const COMMANDS = ['open', 'look', 'click', 'type', 'wait', 'reload', 'offline', 'close'] as const;
 /** How many "page too wide" screenshots to take per phone participant. */
 const MAX_WIDE_SHOTS = 4;
+/** How long a page may take to open (a weak network needs more than the usual 30 s). */
+const PAGE_TIMEOUT_MS = 120_000;
 
 export type Device = 'desktop' | 'phone';
 export type Role = 'student' | 'teacher' | 'auto';
@@ -145,6 +167,7 @@ export class Student {
   lock = new Lock();
   offlineTimer: ReturnType<typeof setTimeout> | null = null;
   wideShots = 0;
+  network: WeakNetwork | null = null;
   constructor(
     public name: string,
     public context: BrowserContext,
@@ -217,17 +240,31 @@ export class Classroom {
       } catch {
         // already closed
       }
+      await student.network?.stop();
     }
     if (this.browser) await this.browser.close();
     this.closed = true;
     await new Promise<void>((resolve) => this.events.end(resolve));
   }
 
-  async addStudent(name: string, device = 'desktop', role: Role = 'student'): Promise<Student> {
+  /** Screenshots show the whole page: an agent that looks at them cannot scroll. */
+  wholePageShots = false;
+
+  /** The access point that all students with a weak network share (default: none). */
+  accessPoint: Link | null = null;
+
+  async addStudent(name: string, device = 'desktop', role: Role = 'student', network?: NetworkSpec): Promise<Student> {
     const context = await this.browser!.newContext(contextOptions(device));
     const student = new Student(name, context, device, role);
+    if (network) student.network = await WeakNetwork.start(network, this.baseUrl, this.accessPoint);
+    if (role !== 'teacher' && name !== 'teacher') {
+      await context.exposeBinding('harnessPictures', (_source, data: Record<string, unknown>) => {
+        this.log('pictures', { student: name, ...data });
+      });
+      await context.addInitScript(PICTURES_JS);
+    }
     this.students.set(name, student);
-    this.log('participant', { student: name, role, device });
+    this.log('participant', { student: name, role, device, network: describeNetwork(network) });
     this.log('note', { student: name, detail: `${role === 'student' ? 'student' : role} added (${device})` });
     return student;
   }
@@ -262,6 +299,12 @@ export class Classroom {
       void (async () => {
         let body: unknown;
         try {
+          if (response.url().includes('/api/picture/')) {
+            // Not text: only the size is recorded, when the whole picture is here
+            const data = await response.body();
+            this.log('response', { student: student.name, req_id: reqId, status: response.status(), body: { bytes: data.length } });
+            return;
+          }
           const text = await response.text();
           try {
             body = JSON.parse(text);
@@ -393,7 +436,7 @@ export class Classroom {
       if (screenshot && student.page && !student.page.isClosed()) {
         shot = `shots/${name}-${String(number).padStart(3, '0')}.png`;
         try {
-          await student.page.screenshot({ path: path.join(this.runDir, shot) });
+          await student.page.screenshot({ path: path.join(this.runDir, shot), fullPage: this.wholePageShots });
         } catch {
           shot = null;
         }
@@ -422,7 +465,7 @@ export class Classroom {
         student.page = await student.context.newPage();
         this.watch(student, student.page);
       }
-      await student.page.goto(this.baseUrl + '/');
+      await student.page.goto((student.network?.url ?? this.baseUrl) + '/', { timeout: PAGE_TIMEOUT_MS });
       await this.recordBoot(student.name, student.page);
       return 'opened the quiz page';
     }
@@ -492,7 +535,7 @@ export class Classroom {
       return `waited ${seconds} s`;
     }
     if (cmd === 'reload') {
-      await page.reload();
+      await page.reload({ timeout: PAGE_TIMEOUT_MS });
       await this.recordBoot(student.name, page);
       return 'reloaded the page';
     }

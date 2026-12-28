@@ -174,13 +174,15 @@ func TestCSVNamingConvention(t *testing.T) {
 	}
 }
 
+// Python's user_id had 6 digits; here it has 11, because the number alone opens
+// the student's results (see newUserID).
 // py: tests/test_registration_fields.py::test_user_id_format
 func TestUserIDFormat(t *testing.T) {
 	t.Parallel()
 	ts := paFieldsServer(t, nil)
 	userID := ts.RegisterStudent(t, "formattest")
-	if len(userID) != 6 || strings.Trim(userID, "0123456789") != "" || userID < "100000" {
-		t.Errorf("user_id %q is not 6 digits in 100000..999999", userID)
+	if len(userID) != 11 || strings.Trim(userID, "0123456789") != "" || userID[0] == '0' {
+		t.Errorf("user_id %q is not a number of 11 digits", userID)
 	}
 }
 

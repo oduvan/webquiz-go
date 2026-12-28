@@ -83,10 +83,11 @@ func TestQuestionStartReturnsQuizRemaining(t *testing.T) {
 	}
 }
 
-// onlySuccess checks that a question-start reply is exactly {"status": "success"}.
+// onlySuccess checks that a question-start reply is {"status": "success"} with
+// the question (new in the Go version) and no remaining times.
 func onlySuccess(t *testing.T, data map[string]any) {
 	t.Helper()
-	if len(data) != 1 || data["status"] != "success" {
+	if len(data) != 2 || data["status"] != "success" || data["question"] == nil {
 		t.Errorf("question-start reply: %v", data)
 	}
 }
@@ -100,15 +101,17 @@ func TestUnlimitedQuestionHasNoRemaining(t *testing.T) {
 }
 
 // The Python tests looked for "time_limit": 20 in the page text and for
-// "const quizTimeLimit = 0". The Go page holds these in its boot data.
+// "const quizTimeLimit = 0". The Go page has the second in its boot data and
+// gets the first with each question.
 // py: tests/test_time_limits_timing.py::test_page_contains_time_limits
 func TestPageContainsTimeLimits(t *testing.T) {
 	t.Parallel()
 	ts := startTimed(t, newStepClock(), singleQuestionQuiz(map[string]any{"time_limit": map[string]any{"per_question": 60}},
 		choiceQuestion("Q1?", nil), choiceQuestion("Q2?", map[string]any{"time_limit": 20})), nil)
 	boot := pageBoot(t, ts.GetJSON(t, "/").Text())
-	numIs(t, "time_limit of Q1", question(t, boot, 0)["time_limit"], "60")
-	numIs(t, "time_limit of Q2", question(t, boot, 1)["time_limit"], "20")
+	questions := studentQuestions(t, ts)
+	numIs(t, "time_limit of Q1", questions[0].(map[string]any)["time_limit"], "60")
+	numIs(t, "time_limit of Q2", questions[1].(map[string]any)["time_limit"], "20")
 	numIs(t, "quiz_time_limit", boot["quiz_time_limit"], "0")
 }
 

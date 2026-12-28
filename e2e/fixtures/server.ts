@@ -15,6 +15,7 @@ type Dict = Record<string, unknown>;
 export interface StartOptions {
   config?: Dict;
   quizzes?: Record<string, Dict>;
+  images?: Record<string, Buffer | string>; // files of quizzes/imgs, there before the quiz starts
   env?: Record<string, string>;
 }
 
@@ -101,6 +102,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   mkdirSync(quizzesDir, { recursive: true });
   for (const [name, quiz] of Object.entries(options.quizzes ?? defaultQuizzes)) {
     writeFileSync(path.join(quizzesDir, name), stringify(quiz));
+  }
+  for (const [name, content] of Object.entries(options.images ?? {})) {
+    mkdirSync(path.join(quizzesDir, 'imgs'), { recursive: true });
+    writeFileSync(path.join(quizzesDir, 'imgs', name), content);
   }
   const configPath = path.join(dir, 'webquiz.yaml');
   writeFileSync(configPath, stringify(config));

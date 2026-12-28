@@ -1,14 +1,8 @@
 import { fetchWithRetry } from '../shared/api';
 import type { ClientQuestion, QuizBoot, Translations } from '../shared/boot';
 import { plain } from '../shared/text';
-import {
-  applyQuestionOrder,
-  fillText,
-  formatTimer,
-  generateRequestToken,
-  progressPercent,
-  quizImageUrls,
-} from './format';
+import { fillText, formatTimer, generateRequestToken, progressPercent } from './format';
+import { Pictures, type LockedPicture } from './pictures';
 import { getCookie, loadRegistrationData, saveRegistrationData, setCookie } from './storage';
 import type {
   ClientTestResult,
@@ -30,6 +24,11 @@ type Timer = ReturnType<typeof setTimeout>;
 type MessageKind = 'registration' | 'waiting' | 'test';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+// The page says that the next question is on its way when it takes longer than this.
+export const OPENING_NOTICE_MS = 400;
+// A student who waits this long for the pictures may open the question without them.
+export const SKIP_PICTURES_AFTER_MS = 15000;
 
 // How often the results screen asks for new results while the teacher still checks answers.
 export const PENDING_REVIEW_REFRESH_MS = 5000;
@@ -55,9 +54,17 @@ export class QuizController {
   private drawCount = 0;
 
   // The old page's variables.
-  private questions: ClientQuestion[];
   private currentUserId: string | null = null;
-  private currentQuestionIndex = 0;
+  // The page knows only the ids of the questions, in the student's order. The server
+  // gives a question when it opens, so nobody can read the questions early.
+  private questionIds: number[] = [];
+  private nextQuestionIndex = 0; // the question that opens next
+  private currentQuestion: ClientQuestion | null = null; // the question on the screen
+  private questionPictures: Record<string, string[]> = {}; // question id -> ids of its pictures
+  private pictures = new Pictures(() => this.picturesChanged());
+  private lockedPictures: Record<string, LockedPicture> = {}; // of the question on the screen
+  // The question that waits for its pictures; done() opens it
+  private pictureWait: { ids: string[]; canSkip: boolean; done: () => void } | null = null;
   private selectedAnswer: number | null = null;
   private selectedAnswers: number[] = []; // in click order
   private textAnswer = '';
@@ -71,14 +78,11 @@ export class QuizController {
   private quizCountdown: { deadline: number; intervalId: Timer | null } | null = null;
   private quizTimeUpStarted = false; // the whole-quiz time ran out and the quiz is being closed
   private pendingExplanation: { question: string; html: string } | null = null; // shown after "Continue"
-  // The answer waits for this request, so the server always gets them in order.
-  private questionStartRequest: Promise<void> = Promise.resolve();
   private checkingApproval = false; // one check at a time
 
   constructor(boot: QuizBoot) {
     this.boot = boot;
     this.T = boot.translations;
-    this.questions = boot.questions.slice();
     const fields: Record<string, string> = {};
     boot.registration_fields.forEach((field) => (fields[field.name] = ''));
     this.state = {
@@ -92,6 +96,7 @@ export class QuizController {
         progress: { percent: 0, text: '' },
         error: null,
         containerHidden: false,
+        opening: null,
         question: null,
         submit: { hidden: false, disabled: true },
         continueButton: { hidden: true, disabled: false },
@@ -147,18 +152,7 @@ export class QuizController {
   // ---- Start ----
 
   start() {
-    this.preloadQuizImages(); // while the student fills in the registration form
     void this.checkStoredUserId();
-  }
-
-  // All quiz images are loaded at once, so they show without delay during the quiz.
-  private preloadQuizImages() {
-    const urls = quizImageUrls(this.questions);
-    urls.forEach((url) => {
-      const image = new Image();
-      image.src = url;
-    });
-    console.log('Preloading ' + urls.length + ' quiz images');
   }
 
   // A stored user id continues the quiz after a reload; without it the form is shown.
@@ -173,9 +167,6 @@ export class QuizController {
       const data: Reply = await response.json();
       if (response.ok && data.valid) {
         this.currentUserId = data.user_id;
-        if (data.question_order) {
-          this.questions = applyQuestionOrder(this.questions, data.question_order);
-        }
         this.showUsername(data.username);
         if (data.requires_approval && !data.approved) {
           this.update((state) => ({ ...state, loading: false }));
@@ -185,10 +176,7 @@ export class QuizController {
         } else if (data.test_completed && data.final_results) {
           this.showCompletedTestResults(data.final_results);
         } else {
-          this.currentQuestionIndex = data.next_question_index;
-          this.update((state) => ({ ...state, loading: false }));
-          await this.startTest();
-          await this.notifyQuestionStart(this.questions[this.currentQuestionIndex].id);
+          await this.startTest(data, data.next_question_index, data.clock_running === true);
         }
       } else {
         this.hideLoadingShowRegistration();
@@ -199,6 +187,7 @@ export class QuizController {
   }
 
   private hideLoadingShowRegistration() {
+    this.pictures.want(this.boot.pictures); // they download while the student fills in the form
     const saved = loadRegistrationData();
     this.update((state) => {
       const registration = { ...state.registration, visible: true, fields: { ...state.registration.fields } };
@@ -281,17 +270,11 @@ export class QuizController {
         setCookie('user_id', String(data.user_id));
         saveRegistrationData(registrationData);
         this.showUsername(data.username);
-        if (data.question_order) {
-          this.questions = applyQuestionOrder(this.questions, data.question_order);
-        }
         if (data.requires_approval && !data.approved) {
           this.setRegistration({ visible: false });
           this.showWaitingForApproval(registrationData);
         } else {
-          this.currentQuestionIndex = 0; // a new student starts from the beginning
-          this.setRegistration({ visible: false });
-          await this.startTest();
-          await this.notifyQuestionStart(this.questions[this.currentQuestionIndex].id);
+          await this.startTest(data, 0); // a new student starts from the beginning
         }
       } else {
         this.showError('registration', data.error || this.T.registration_error);
@@ -306,6 +289,7 @@ export class QuizController {
   // ---- Waiting for approval ----
 
   private showWaitingForApproval(registrationData: Record<string, unknown>) {
+    this.pictures.want(this.boot.pictures);
     const fields: Record<string, string> = {};
     this.boot.registration_fields.forEach((field) => {
       fields[field.name] = plain(registrationData[field.name] || '');
@@ -364,13 +348,7 @@ export class QuizController {
       const data: Reply = await response.json();
       if (response.ok && data.valid) {
         if (data.approved) {
-          if (data.question_order) {
-            this.questions = applyQuestionOrder(this.questions, data.question_order);
-          }
-          this.setWaiting({ visible: false });
-          this.currentQuestionIndex = 0;
-          await this.startTest();
-          await this.notifyQuestionStart(this.questions[this.currentQuestionIndex].id);
+          await this.startTest(data, 0);
         } else {
           this.showError('waiting', this.T.not_approved_yet);
         }
@@ -386,43 +364,159 @@ export class QuizController {
 
   // ---- Questions ----
 
-  // Tells the server that a question is shown: its clock starts, and live stats show "think".
-  // The reply has the remaining time, so a reload does not restart a countdown.
-  private notifyQuestionStart(questionId: number): Promise<void> {
-    this.questionStartRequest = fetchWithRetry('api/question-start', {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ user_id: this.currentUserId, question_id: questionId }),
-    })
-      .then(async (response) => {
-        if (response.ok) {
-          this.applyRemainingTimes(questionId, await response.json());
-        }
-      })
-      .catch((error) => {
-        console.log('Failed to notify question start:', error);
-      });
-    return this.questionStartRequest;
-  }
-
-  private async startTest() {
-    this.selectedAnswer = null;
+  // data: the server's reply with the questions of this student. clockRunning: time already runs
+  // (the page was reloaded), so the question must not wait for its pictures.
+  private async startTest(data: Reply, index: number, clockRunning = false) {
+    this.questionIds = Array.isArray(data.question_ids) ? data.question_ids : [];
+    this.questionPictures = data.question_pictures || {};
+    this.nextQuestionIndex = index;
     this.testResults = [];
-    this.setTest({ visible: true });
-    await this.showCurrentQuestion(false); // the first question has no animation
+    const order = this.questionIds.slice(index).map((id) => this.questionPictures[id] || []);
+    this.pictures.want(([] as string[]).concat(...order));
+    await this.openNextQuestion(false, clockRunning); // the first question has no animation
   }
 
-  private async showCurrentQuestion(withAnimation = true) {
-    if (this.currentQuestionIndex >= this.questions.length) {
-      // The quiz is done: the results come from the server, the same as after a reload
-      this.pendingExplanation = null;
-      this.hideExplanationStep();
-      this.setTest({ verdict: null });
-      await this.fetchAndShowFinalResults();
+  // The test takes the place of the form, once there is something to show in it.
+  private showTestScreen() {
+    this.update((state) => ({
+      ...state,
+      loading: false,
+      registration: { ...state.registration, visible: false },
+      waiting: { ...state.waiting, visible: false },
+      test: { ...state.test, visible: true },
+    }));
+  }
+
+  // Asks the server for a question. The same request starts the question's clock, and live
+  // stats show "think". The reply has the remaining time, so a reload does not restart a countdown.
+  private async requestQuestion(questionId: number): Promise<Reply> {
+    try {
+      const response = await fetchWithRetry('api/question-start', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ user_id: this.currentUserId, question_id: questionId }),
+      });
+      return await response.json();
+    } catch (error) {
+      console.log('Failed to get the question:', error);
+      return {};
+    }
+  }
+
+  // Opens the next question, or the results after the last one. What was on the screen stays
+  // there until the server gives the question.
+  private async openNextQuestion(withAnimation: boolean, clockRunning = false) {
+    if (this.quizTimeUpStarted) return; // the results come instead
+    if (this.nextQuestionIndex >= this.questionIds.length) {
+      await this.finishQuiz();
       return;
     }
+    const questionId = this.questionIds[this.nextQuestionIndex];
+    const notice = setTimeout(() => this.showOpening(), OPENING_NOTICE_MS);
+    const pictureIds = this.questionPictures[questionId] || [];
+    this.pictures.need(pictureIds);
+    // The request starts the clock, so the pictures come first. The clock of the whole quiz
+    // does not wait: then the question opens at once, and its pictures come when they come.
+    if (!clockRunning && !this.quizCountdown) await this.waitForPictures(pictureIds);
+    const data = await this.requestQuestion(questionId);
+    clearTimeout(notice);
+    this.setTest({ opening: null });
+    if (this.quizTimeUpStarted) return;
+    if (!data.question) {
+      // Refused, for example because the teacher restarted the quiz. "Continue" asks again
+      this.showTestScreen();
+      this.setQuestion({ animation: '' });
+      this.setSubmit({ hidden: true });
+      this.setContinue({ hidden: false, disabled: false });
+      this.showError('test', plain(data.error || this.T.status_check_error));
+      return;
+    }
+    this.hideError('test');
+    this.currentQuestion = data.question as ClientQuestion;
+    this.lockedPictures = data.pictures || {};
+    this.drawQuestion(this.currentQuestion, withAnimation);
+    this.nextQuestionIndex++;
+    this.showTestScreen();
+    this.applyRemainingTimes(questionId, data);
+  }
 
-    const question = this.questions[this.currentQuestionIndex];
+  // The next question does not come at once: the page says so in place of the old question.
+  private showOpening() {
+    if (this.quizTimeUpStarted) return; // the results come instead
+    this.showTestScreen();
+    this.hideExplanationStep();
+    this.setTest({
+      progress: this.progressOfNext(),
+      opening: { picturesPercent: null, canSkip: false },
+      submit: { ...this.state.test.submit, hidden: true },
+      continueButton: { ...this.state.test.continueButton, hidden: true },
+      verdict: null,
+    });
+    this.picturesChanged();
+  }
+
+  // Resolves when the pictures are here, or when the student does not want to wait any more.
+  private async waitForPictures(ids: string[]) {
+    if (this.pictures.ready(ids)) return;
+    let timer: Timer | undefined;
+    await new Promise<void>((done) => {
+      this.pictureWait = { ids, canSkip: false, done };
+      timer = setTimeout(() => {
+        if (this.pictureWait) this.pictureWait.canSkip = true;
+        this.picturesChanged();
+      }, SKIP_PICTURES_AFTER_MS);
+    });
+    clearTimeout(timer);
+    this.pictureWait = null;
+    if (this.state.test.opening) this.setTest({ opening: { picturesPercent: null, canSkip: false } });
+  }
+
+  openWithoutPictures = () => {
+    if (this.pictureWait) this.pictureWait.done();
+  };
+
+  // A part of a picture came (see Pictures).
+  private picturesChanged() {
+    const wait = this.pictureWait;
+    if (wait) {
+      if (this.pictures.ready(wait.ids)) {
+        wait.done();
+        return;
+      }
+      const opening = { picturesPercent: this.pictures.percent(wait.ids), canSkip: wait.canSkip };
+      const shown = this.state.test.opening;
+      if (shown && (shown.picturesPercent !== opening.picturesPercent || shown.canSkip !== opening.canSkip)) this.setTest({ opening });
+      return;
+    }
+    // The open question still waits for a picture
+    const view = this.state.test.question;
+    if (!view || !Object.values(view.pictures).some((address) => address === null)) return;
+    const pictures = this.pictures.unlock(this.lockedPictures);
+    const picturesPercent = this.pictures.percent(Object.values(this.lockedPictures).map((picture) => picture.id));
+    if (picturesPercent !== view.picturesPercent || Object.keys(view.pictures).some((path) => pictures[path] !== view.pictures[path])) {
+      this.setQuestion({ pictures, picturesPercent });
+    }
+  }
+
+  // Where the results find a picture ("imgs/x.png"): the one that is already here, or the file itself.
+  pictureAddress = (relativePath: string): string => this.pictures.addressOf('/' + relativePath) || relativePath;
+
+  private progressOfNext() {
+    return {
+      percent: progressPercent(this.nextQuestionIndex, this.questionIds.length),
+      text: fillText(this.T.question_n_of_m, { n: this.nextQuestionIndex + 1, m: this.questionIds.length }),
+    };
+  }
+
+  // The quiz is done: the results come from the server, the same as after a reload.
+  private async finishQuiz() {
+    this.pendingExplanation = null;
+    this.hideExplanationStep();
+    this.setTest({ verdict: null });
+    await this.fetchAndShowFinalResults();
+  }
+
+  private drawQuestion(question: ClientQuestion, withAnimation: boolean) {
     const isText = question.type === 'text';
     this.selectedAnswer = null;
     this.selectedAnswers = [];
@@ -430,13 +524,12 @@ export class QuizController {
 
     this.drawCount++;
     this.setTest({
-      progress: {
-        percent: progressPercent(this.currentQuestionIndex, this.questions.length),
-        text: fillText(this.T.question_n_of_m, { n: this.currentQuestionIndex + 1, m: this.questions.length }),
-      },
+      progress: this.progressOfNext(),
       question: {
         key: this.drawCount,
         question,
+        pictures: this.pictures.unlock(this.lockedPictures),
+        picturesPercent: this.pictures.percent(Object.values(this.lockedPictures).map((picture) => picture.id)),
         animation: withAnimation ? 'question-fade-in' : '',
         selected: [],
         feedback: {},
@@ -466,7 +559,7 @@ export class QuizController {
     const view = this.state.test.question;
     // No change once the answer is sent or shown
     if (this.answerLocked || !view || view.optionsDisabled) return;
-    const question = this.questions[this.currentQuestionIndex];
+    const question = this.currentQuestion;
     if (!question || question.type === 'text') return;
 
     if (question.is_multiple_choice) {
@@ -496,7 +589,8 @@ export class QuizController {
 
   // timedOut: the countdown reached zero, so an empty answer is sent ("time ran out").
   private async submitCurrentAnswer(options: { timedOut?: boolean } = {}) {
-    const question = this.questions[this.currentQuestionIndex];
+    const question = this.currentQuestion;
+    if (!question) return;
     const isText = question.type === 'text';
     const sendingTimeUp = options.timedOut === true;
 
@@ -540,8 +634,6 @@ export class QuizController {
     }
 
     try {
-      // The question's clock starts with the question-start request: it goes first
-      await this.questionStartRequest;
       const response = await fetchWithRetry('api/submit-answer', {
         method: 'POST',
         headers: JSON_HEADERS,
@@ -661,9 +753,9 @@ export class QuizController {
     timedOut: boolean,
     verdict: Verdict | null,
   ) {
-    const question = this.questions[this.currentQuestionIndex];
+    const question = this.currentQuestion;
     const view = this.state.test.question;
-    if (!view) return;
+    if (!question || !view) return;
 
     if (timedOut) {
       this.showTimeUpMessage();
@@ -773,18 +865,7 @@ export class QuizController {
       await delay(450);
     }
 
-    this.currentQuestionIndex++;
-    if (this.currentQuestionIndex >= this.questions.length) {
-      await this.showCurrentQuestion(false); // the results, without animation
-      return;
-    }
-
-    // The server hears about the question only when it is opened
-    void this.notifyQuestionStart(this.questions[this.currentQuestionIndex].id);
-    await this.showCurrentQuestion(withAnimation);
-    if (withAnimation) {
-      await delay(525); // the fade-in (500 ms) ends before anything else happens
-    }
+    await this.openNextQuestion(withAnimation);
   }
 
   // ---- Explanation step ----
@@ -817,7 +898,7 @@ export class QuizController {
     // The step (with the disabled button) stays under the mouse for a moment, so the second click
     // of a double click cannot land on the next question's controls
     await delay(400);
-    if (this.currentQuestionIndex >= this.questions.length || this.quizTimeUpStarted) {
+    if (this.quizTimeUpStarted) {
       return; // the whole-quiz time ran out meanwhile and the results are shown
     }
     // The next question is drawn while the step still covers the answered one
@@ -984,7 +1065,7 @@ export class QuizController {
 
   // Per-question time is up: an empty answer is sent, unless an answer is already on its way.
   private onQuestionTimeUp(questionId: number) {
-    const question = this.questions[this.currentQuestionIndex];
+    const question = this.currentQuestion;
     if (!question || question.id !== questionId || this.answerLocked || this.isQuestionAnswered(questionId)) {
       return;
     }
@@ -1000,22 +1081,19 @@ export class QuizController {
     while (this.answerLocked) {
       await delay(100);
     }
-    let index = this.currentQuestionIndex;
     // On the "Continue" screen the open question already has an answer: the next one is used
-    if (index < this.questions.length && this.isQuestionAnswered(this.questions[index].id)) {
-      index++;
-    }
-    if (index < this.questions.length) {
+    const open = this.currentQuestion;
+    const questionId = open && !this.isQuestionAnswered(open.id) ? open.id : this.questionIds[this.nextQuestionIndex];
+    if (questionId !== undefined) {
       // Locked like a normal answer, so the student cannot send a second one
       this.answerLocked = true;
       this.setSubmit({ disabled: true });
       this.setQuestion({ optionsDisabled: true, textDisabled: true });
       try {
-        await this.questionStartRequest;
         await fetchWithRetry('api/submit-answer', {
           method: 'POST',
           headers: JSON_HEADERS,
-          body: JSON.stringify({ user_id: this.currentUserId, question_id: this.questions[index].id, selected_answer: null }),
+          body: JSON.stringify({ user_id: this.currentUserId, question_id: questionId, selected_answer: null }),
         });
       } catch (error) {
         console.log('Failed to send the quiz time-up answer:', error);
@@ -1029,7 +1107,6 @@ export class QuizController {
   private async finishQuizAfterTimeUp() {
     this.quizTimeUpStarted = true;
     this.stopAllCountdowns();
-    this.currentQuestionIndex = this.questions.length;
-    await this.showCurrentQuestion(false); // shows the final results from the server
+    await this.finishQuiz();
   }
 }

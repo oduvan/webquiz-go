@@ -52,7 +52,7 @@ This separation ensures **anonymity during analysis** — you can share the answ
 | 654321 | What is 2+2? | 3 | 4 | False | 22.1 |
 
 **Fields:**
-- `user_id` — 6-digit unique identifier (not linked to name)
+- `user_id` — 11-digit unique identifier (not linked to name)
 - `question` — question text
 - `selected_answer` — student's answer (empty when the question's time limit ran out)
 - `correct_answer` — correct answer

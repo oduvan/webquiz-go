@@ -21,6 +21,7 @@ import {
   loadQuizFiles,
   pickRunningQuiz,
   questionsLeft,
+  questionsTotal,
   seededRandom,
   seedOf,
   thinkSeconds,
@@ -52,7 +53,7 @@ export interface AutoState {
   test_error: string | null;
   registration_error: string | null;
   fields: { selector: string; label: string; name: string }[];
-  questions: string[];
+  title: string;
 }
 
 export const AUTO_STATE_JS = String.raw`() => {
@@ -81,11 +82,6 @@ export const AUTO_STATE_JS = String.raw`() => {
     const label = document.querySelector('label[for="' + field.id + '"]');
     return { selector: '#' + field.id, label: text(label).replace(/:$/, ''), name: field.getAttribute('data-field-name') || '' };
   });
-  let questions = [];
-  try {
-    const boot = JSON.parse((byId('webquiz-boot') || {}).textContent || '{}');
-    questions = (boot.questions || []).map((item) => (item.question == null ? '' : String(item.question)));
-  } catch (e) { /* no boot data */ }
   const errorOf = (id) => { const el = byId(id); return shown(el) && text(el) ? text(el) : null; };
   return {
     registration: shown(byId('registration')),
@@ -109,7 +105,7 @@ export const AUTO_STATE_JS = String.raw`() => {
     test_error: errorOf('test-error'),
     registration_error: errorOf('registration-error'),
     fields,
-    questions,
+    title: text(byId('quiz-title')),
   };
 }`;
 
@@ -312,7 +308,7 @@ export async function autoStudent(
         isText: state.options.length === 0,
       };
       const files = loadQuizFiles(options.quizzesDir);
-      const running = pickRunningQuiz(files, state.questions);
+      const running = pickRunningQuiz(files, state.title, questionsTotal(state.progress));
       const found = findQuestion(files, shown, running);
       const { answer, meant } = chooseAnswer(found, shown, random, options.rightRate ?? 0.7);
       const think = thinkSeconds(

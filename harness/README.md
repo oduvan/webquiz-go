@@ -6,6 +6,7 @@ The harness runs a real WebQuiz server and lets a class of students take a quiz 
 - **scripted students** (no AI) act at exact times, for the timing edges: an answer one second before the limit, an answer that arrives inside or after the 5 s grace because the Wi-Fi was off, a reload, a closed tab;
 - **AI agent students** (small models, e.g. Haiku) take the quiz like people would and report, step by step, what they did and what they saw;
 - an **AI agent teacher** (in a teacher scenario) uses the admin panel, the file manager and live stats like a teacher would, through `harness/teacher.ts`;
+- **weak networks**: a student can have a long delay, a slow connection or a connection that breaks;
 - **automatic students** (no AI) join when the agent teacher runs `students N`, and take whatever quiz runs at that moment.
 
 It is not part of the normal test suite. It lives in `harness/` with its own `package.json`, so `go test` and the Playwright specs in `e2e/` never start it. Only the `harness/*.test.ts` files (the pure functions: checks, element lists, answer lookup, the matrix cases and rules) run, with `npm --prefix harness test`.
@@ -131,6 +132,11 @@ Student scenarios (scripted teacher, scripted students, AI agent students):
 | `rich-quiz` | A question picture and picture options, a file to download, explanations, points 2 and 0.5, a several-answers question with `min_correct`, a checker message, registration fields with a disabled one and a username label, `show_answers_on_completion`, 40 s per question. Most scripted students and one agent use phones |
 | `english-approval` | English texts, approval, random order with two questions that stick together, no final list, correct answers hidden, 2 minutes for the whole quiz. Most scripted students and one agent use phones |
 
+| `weak-network` | A long quiz with many pictures and weak networks (see below): 120 s per question. The AI agents look at screenshots, because the questions are about what is on the pictures |
+| `weak-network-short` | The same with only 20 s per question, random order, right answers hidden |
+| `weak-network-exam` | The same with 4 minutes for the whole quiz |
+| `weak-network-class` | The same quiz for 25 students behind one access point with 20 Mbit/s for the whole class |
+
 Teacher scenarios (one AI agent teacher, automatic students on demand; each task takes about 40-60 commands):
 
 | Name | The teacher's task |
@@ -142,6 +148,16 @@ Teacher scenarios (one AI agent teacher, automatic students on demand; each task
 | `teacher-phone` | On a phone: log in, start a quiz with 45 s per question, `students 3`, watch live stats, download the answers CSV |
 
 A scenario can add pictures (`files.images`, made in code by `pngs.ts`) and attachments (`files.attachments`) next to its quizzes, and set any config value (`config`).
+
+## Weak networks
+
+The `weak-network*` scenarios (`weak-network.ts`) have 24 questions with 39 pictures, about 24 MB: tiny ones, 400 KB ones and 4 MB ones, like photos from a phone. Each student has an own network: a round trip of 2 s, a slow phone (700 kbit/s), a round trip of 3 s with 400 kbit/s, a phone whose network stops for 8 s every 25 s and drops its connections, and a student who reloads the page.
+
+A weak network is a small relay between the browser and the server (`network.ts`). The relay passes the bytes on late, slowly and with breaks. A new connection costs one more round trip and starts slowly, and all connections of a student share the speed. So the browser sees what it sees on bad Wi-Fi. Any student in a scenario can have a `network`. `access_point` gives a speed that the whole class shares.
+
+The page itself records when every picture of a question is really on the screen. The report has the table "Pictures": how long each student waited for pictures after a question opened, how many pictures never came or were broken, and how long the next question took to open. Scripted students with `looks: true` answer only after they see the pictures, so a picture that comes too late gives a "time is up" and a failed check.
+
+These runs take 5 to 15 minutes: on the slowest network the pictures alone need 8 minutes.
 
 ## What the report checks
 

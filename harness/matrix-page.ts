@@ -260,10 +260,13 @@ const READ_JS = String.raw`() => {
     if (!visible(marker)) return 0;
     return Math.round(marker.getBoundingClientRect().right + (parseFloat(getComputedStyle(marker).marginRight) || 0));
   };
+  // The page shows a picture from memory, at "blob:...#/imgs/a.png": the part after "#" is
+  // the picture of the quiz file. 1.19 has "imgs/a.png".
+  const srcOf = (img) => (img.getAttribute('src') || '').replace(/^blob:[^#]*#\/?/, '');
   const image = (img) =>
     img
       ? {
-          src: img.getAttribute('src') || '',
+          src: srcOf(img),
           loaded: img.complete && img.naturalWidth > 0,
           width: img.offsetWidth, // the layout width: a hover zoom (transform) does not count
           natural: img.naturalWidth,
@@ -381,10 +384,10 @@ const READ_JS = String.raw`() => {
                 return {
                   text: content(td),
                   firstLine: lines[0] || '',
-                  span: span ? { parts: parts(span), images: $$('img', span).map((img) => img.getAttribute('src') || ''), classes: Array.from(span.classList) } : null,
+                  span: span ? { parts: parts(span), images: $$('img', span).map(srcOf), classes: Array.from(span.classList) } : null,
                   timeUp: $('.time-up-message', td) ? content($('.time-up-message', td)) : null,
-                  hint: hint ? { text: (hint.innerText || '').replace(/\s+/g, ' ').trim(), images: $$('img', hint).map((img) => img.getAttribute('src') || '') } : null,
-                  images: $$('img', td).map((img) => img.getAttribute('src') || ''),
+                  hint: hint ? { text: (hint.innerText || '').replace(/\s+/g, ' ').trim(), images: $$('img', hint).map(srcOf) } : null,
+                  images: $$('img', td).map(srcOf),
                   fileLink: $('.question-file-name', td) ? content($('.question-file-name', td)) : null,
                 };
               }),

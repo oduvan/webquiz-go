@@ -115,18 +115,13 @@ func TestTextInputQuestions(t *testing.T) {
 	})
 
 	// py: tests/test_text_input_questions.py::TestTextInputQuestions::test_client_receives_text_question_data
-	// The Python test looked for JSON text in the page. The Go page keeps the
-	// same data in its boot JSON (the questions without answers).
+	// The Python test looked for JSON text in the page. In the Go version the
+	// same data comes with question-start (the question without the answer).
 	t.Run("client_receives_text_question_data", func(t *testing.T) {
-		res := ts.GetJSON(t, "/")
-		if res.Status != 200 {
-			t.Fatalf("GET /: %d", res.Status)
+		first := studentQuestions(t, ts)[0].(map[string]any)
+		if first["question"] != "What is 2+2? (Enter the number)" {
+			t.Errorf("question 1: %v", first)
 		}
-		html := res.Text()
-		if !strings.Contains(html, "What is 2+2? (Enter the number)") {
-			t.Errorf("the question text is missing from the page")
-		}
-		first := question(t, pageBoot(t, html), 0)
 		if first["type"] != "text" {
 			t.Errorf(`question 1 must have "type": "text": %v`, first)
 		}
@@ -163,7 +158,7 @@ func TestTextInputQuizValidation(t *testing.T) {
 		if res.Status != 200 {
 			t.Fatalf("GET /: %d", res.Status)
 		}
-		if image := question(t, pageBoot(t, res.Text()), 0)["image"]; image != "/imgs/test.png" {
+		if image := studentQuestions(t, ts)[0].(map[string]any)["image"]; image != "/imgs/test.png" {
 			t.Errorf("image: %v", image)
 		}
 	})

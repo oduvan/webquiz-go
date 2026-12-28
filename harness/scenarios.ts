@@ -32,7 +32,9 @@
 // "expectations" give the outcome each scripted edge case must have in the stored
 // data: "correct", "wrong", "timeout" or "missing" (no row), by question id.
 
+import type { NetworkSpec } from './network';
 import type { PictureSpec } from './pngs';
+import { WEAK_NETWORK } from './weak-network';
 
 export type Dict = Record<string, unknown>;
 
@@ -56,6 +58,10 @@ export interface Plan {
   actions: Record<number, Action>;
   /** The student's device (default: desktop). */
   device?: 'desktop' | 'phone';
+  /** A weak network (default: a good one). */
+  network?: NetworkSpec;
+  /** The student answers only after all pictures of the question are on the screen; times count from then. */
+  looks?: boolean;
 }
 
 export type Outcome = 'correct' | 'wrong' | 'timeout' | 'missing';
@@ -63,6 +69,7 @@ export type Outcome = 'correct' | 'wrong' | 'timeout' | 'missing';
 export interface Agent {
   device: 'desktop' | 'phone';
   persona: string;
+  network?: NetworkSpec;
 }
 
 export type QuizData = { title: string; questions: Dict[]; [key: string]: unknown };
@@ -92,6 +99,12 @@ export interface Scenario {
   approvals?: Record<string, number | null>;
   agent_approval_delay?: number;
   agents: Record<string, Agent>;
+  /** The tool also gives the agents the file of a screenshot, because the questions are about pictures. */
+  agents_see?: boolean;
+  /** All students with a weak network share one access point with this speed, in kbit/s. */
+  access_point?: number;
+  /** How far the server's and the browser's time per answer may differ, in seconds (default 1.5). */
+  time_tolerance?: number;
   finish_after: number;
   max_seconds: number;
 }
@@ -879,5 +892,5 @@ export const TEACHER_SCENARIOS: Record<string, TeacherScenario> = Object.fromEnt
 );
 
 export const SCENARIOS: Record<string, Scenario> = Object.fromEntries(
-  [FRACTIONS, TIME_EDGES, WHOLE_QUIZ, APPROVAL, bigClassScenario(), RICH, ENGLISH].map((s) => [s.name, s]),
+  [FRACTIONS, TIME_EDGES, WHOLE_QUIZ, APPROVAL, bigClassScenario(), RICH, ENGLISH, ...WEAK_NETWORK].map((s) => [s.name, s]),
 );

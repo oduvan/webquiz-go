@@ -269,7 +269,14 @@ type serving struct {
 }
 
 // newServing makes the server: its log file, the quiz. Nothing listens yet.
+//
+// WEBQUIZ_WIFI_CONF is the path of wifi.conf on a Raspberry Pi with the
+// ready-made image; its start script sets it. It is a variable and not a
+// command-line option on purpose: an older webquiz ignores a variable, but
+// does not start with an option it does not know, and the image and the
+// program are updated separately.
 func newServing(cfg *config.Config, opts server.Options) (*serving, error) {
+	opts.WiFiConfig = os.Getenv("WEBQUIZ_WIFI_CONF")
 	srv, err := server.New(cfg, opts)
 	if err != nil {
 		return nil, err

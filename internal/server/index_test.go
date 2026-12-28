@@ -44,15 +44,6 @@ func readIndex(t *testing.T, ts *testutil.TestServer) string {
 	return string(data)
 }
 
-func question(t *testing.T, boot map[string]any, index int) map[string]any {
-	t.Helper()
-	questions, ok := boot["questions"].([]any)
-	if !ok || index >= len(questions) {
-		t.Fatalf("no question %d in boot questions %v", index, boot["questions"])
-	}
-	return questions[index].(map[string]any)
-}
-
 func jsonText(v any) string {
 	data, _ := json.Marshal(v)
 	return string(data)
@@ -88,7 +79,7 @@ func TestQuizPageWrittenOnStart(t *testing.T) {
 			t.Errorf("boot %s = %v, want %v", key, boot[key], want)
 		}
 	}
-	if jsonText(boot["quiz_time_limit"]) != "0" || jsonText(boot["registration_fields"]) != "[]" || jsonText(boot["quizzes"]) != "[]" {
+	if jsonText(boot["quiz_time_limit"]) != "0" || jsonText(boot["registration_fields"]) != "[]" {
 		t.Errorf("boot: %s", jsonText(boot))
 	}
 	if version, _ := boot["version"].(string); version == "" {
@@ -98,8 +89,10 @@ func TestQuizPageWrittenOnStart(t *testing.T) {
 	if translations["submit_answer"] == nil || translations["register_button"] == nil {
 		t.Errorf("boot translations incomplete: %v", translations)
 	}
-	q := question(t, boot, 0)
-	if jsonText(q) != `{"id":1,"is_multiple_choice":false,"options":["3","4","5","6"],"points":1,"question":"What is 2 + 2?","time_limit":0}` {
+	if boot["questions"] != nil {
+		t.Errorf("the page must not hold questions: %s", jsonText(boot["questions"]))
+	}
+	if q := studentQuestions(t, ts)[0]; jsonText(q) != `{"id":1,"is_multiple_choice":false,"options":["3","4","5","6"],"points":1,"question":"What is 2 + 2?","time_limit":0}` {
 		t.Errorf("question 1: %s", jsonText(q))
 	}
 
@@ -123,7 +116,8 @@ func TestQuizPageWrittenOnStart(t *testing.T) {
 	}
 }
 
-// Question data for the page, as create_default_index_html built it.
+// Question data for the page, as create_default_index_html built it. The page
+// gets it from question-start, one question at a time.
 func TestQuizPageQuestions(t *testing.T) {
 	t.Parallel()
 	quizText := `title: Shapes
@@ -164,8 +158,9 @@ questions:
 		`{"default_value":"start","id":4,"points":2,"question":"Type it","time_limit":30,"type":"text"}`,
 		`{"id":5,"is_multiple_choice":false,"options":["/imgs/a.png","/imgs/b.png"],"points":1,"time_limit":30}`,
 	}
+	questions := studentQuestions(t, ts)
 	for i, w := range want {
-		if got := jsonText(question(t, boot, i)); got != w {
+		if got := jsonText(questions[i]); got != w {
 			t.Errorf("question %d:\n got %s\nwant %s", i+1, got, w)
 		}
 	}
@@ -175,8 +170,9 @@ questions:
 
 	whole := testutil.StartServer(t, testutil.Options{Quizzes: map[string]any{"w.yaml": "time_limit: {whole_quiz: 600}\nquestions:\n- {question: Q, options: [a, b], correct_answer: 0, time_limit: 5}\n"}})
 	boot = pageBoot(t, readIndex(t, whole))
-	if jsonText(boot["quiz_time_limit"]) != "600" || jsonText(question(t, boot, 0)["time_limit"]) != "0" {
-		t.Errorf("whole_quiz: %s", jsonText(boot))
+	limit := studentQuestions(t, whole)[0].(map[string]any)["time_limit"]
+	if jsonText(boot["quiz_time_limit"]) != "600" || jsonText(limit) != "0" {
+		t.Errorf("whole_quiz: question limit %v, %s", limit, jsonText(boot))
 	}
 }
 
@@ -229,12 +225,14 @@ func TestSelectionPageForSeveralQuizzes(t *testing.T) {
 		t.Errorf("selection page:\n%s", html)
 	}
 	boot := pageBoot(t, html)
-	if boot["state"] != "quiz_selection_required" || jsonText(boot["questions"]) != "[]" {
+	if boot["state"] != "quiz_selection_required" {
 		t.Errorf("boot: %s", jsonText(boot))
 	}
-	want := `[{"filename":"broken.yaml","title":null},{"filename":"first.yaml","title":"First \u003cone\u003e"},{"filename":"second.yml","title":null},{"filename":"third.yaml","title":"7"}]`
-	if got := jsonText(boot["quizzes"]); got != want {
-		t.Errorf("quizzes\n got %s\nwant %s", got, want)
+	// Everybody sees this page. Python listed the quiz files on it.
+	for _, name := range []string{"first.yaml", "First", "second.yml", "third.yaml", "broken.yaml"} {
+		if strings.Contains(html, name) {
+			t.Errorf("the page names a quiz: %q", name)
+		}
 	}
 }
 
@@ -273,7 +271,7 @@ func TestNoQuizFilesCreatesTheDefaultQuiz(t *testing.T) {
 	if string(data) != want {
 		t.Errorf("default.yaml:\n%s\nwant:\n%s", data, want)
 	}
-	if boot := pageBoot(t, readIndex(t, ts)); boot["title"] != "Тестовий Quiz" || len(boot["questions"].([]any)) != 2 {
+	if boot := pageBoot(t, readIndex(t, ts)); boot["title"] != "Тестовий Quiz" || len(studentQuestions(t, ts)) != 2 {
 		t.Errorf("boot: %s", jsonText(boot))
 	}
 	for _, dir := range []string{"imgs", "attach"} {

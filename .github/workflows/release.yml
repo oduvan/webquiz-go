@@ -216,9 +216,11 @@ jobs:
     - name: Generate Ukrainian PDF Documentation
       run: |
         cd docs/uk
-        cat $(ls *.md | sort) > ../combined_uk.md
+        # An empty line between the chapters, or pandoc misses the next heading
+        for chapter in *.md; do cat "$chapter"; printf '\n\n'; done > ../combined_uk.md
         cd ..
         pandoc combined_uk.md \
+          -f markdown+lists_without_preceding_blankline \
           -o webquiz-documentation-uk.pdf \
           --pdf-engine=xelatex \
           --toc \
@@ -238,9 +240,11 @@ jobs:
     - name: Generate English PDF Documentation
       run: |
         cd docs/en
-        cat $(ls *.md | sort) > ../combined_en.md
+        # An empty line between the chapters, or pandoc misses the next heading
+        for chapter in *.md; do cat "$chapter"; printf '\n\n'; done > ../combined_en.md
         cd ..
         pandoc combined_en.md \
+          -f markdown+lists_without_preceding_blankline \
           -o webquiz-documentation-en.pdf \
           --pdf-engine=xelatex \
           --toc \

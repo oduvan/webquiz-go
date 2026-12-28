@@ -148,6 +148,9 @@ func TestConfigSaveWithoutConfigFileAndBadBodies(t *testing.T) {
 	if status != 400 || reply["error"] != "No config file was specified. Server started without --config parameter." {
 		t.Errorf("%d %v", status, reply)
 	}
+	if status, reply := admin.json("GET", "/api/admin/config", ""); status != 400 || reply["error"] != noConfigFileText {
+		t.Errorf("GET: %d %v", status, reply)
+	}
 
 	s, _ = serverWithConfigFile(t, map[string]string{"q.yaml": quizText("Q")}, "language: uk\n", nil)
 	admin = newAdminCall(t, s)

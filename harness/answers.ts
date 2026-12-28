@@ -122,13 +122,12 @@ export function findQuestion(files: QuizFile[], shown: ShownQuestion, prefer?: s
   return pool.find((found) => found.file.file === prefer) ?? pool[0];
 }
 
-/** The quiz file whose questions are exactly the given texts, in any order (the quiz that runs now). */
-export function pickRunningQuiz(files: QuizFile[], questionTexts: string[]): string | null {
-  const wanted = questionTexts.map(clean).sort();
-  const fits = files.filter((file) => {
-    const own = file.questions.map((q) => clean(q?.question)).sort();
-    return own.length === wanted.length && own.every((text, i) => text === wanted[i]);
-  });
+/**
+ * The quiz file that runs now, when several files have the same question. The page shows
+ * the title of the quiz and "question 2 of 5"; it does not have the other questions.
+ */
+export function pickRunningQuiz(files: QuizFile[], title: string, total: number | null): string | null {
+  const fits = files.filter((file) => clean(file.title) === clean(title) && (total === null || file.questions.length === total));
   return fits.length ? fits[0].file : null;
 }
 
@@ -223,6 +222,12 @@ export function seedOf(name: string): number {
 export function timerSeconds(text: string | null | undefined): number | null {
   const match = /(\d+):(\d{2})/.exec(text ?? '');
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+/** How many questions the quiz has, from "Питання 2 з 5" / "Question 2 of 5". */
+export function questionsTotal(progress: string | null | undefined): number | null {
+  const match = /(\d+)\D+(\d+)/.exec(progress ?? '');
+  return match ? Number(match[2]) : null;
 }
 
 /** How many questions are left, from "Питання 2 з 5" / "Question 2 of 5" (the current one counts). */

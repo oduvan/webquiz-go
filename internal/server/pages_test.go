@@ -157,9 +157,6 @@ func TestEscapeHTMLTextLikePython(t *testing.T) {
 			t.Errorf("escapeHTMLText(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := escapeHTMLAttr(`<a href="x">it's</a>`); got != `&lt;a href=&quot;x&quot;&gt;it&#x27;s&lt;/a&gt;` {
-		t.Errorf("escapeHTMLAttr = %q", got)
-	}
 }
 
 func TestRegistrationFieldName(t *testing.T) {

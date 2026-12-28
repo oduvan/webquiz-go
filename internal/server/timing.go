@@ -99,6 +99,16 @@ func (s *Server) questionIsLimitedLocked(questionID int) bool {
 	return s.quiz.QuestionTimeLimits[questionID] > 0 || wholeQuizSeconds(s.quiz) > 0
 }
 
+// clockRunsLocked tells whether time already runs for the student: the next
+// question was open before a reload, or the whole quiz has a limit and has
+// begun. The page then opens the question at once and does not wait for its
+// pictures. The caller holds mu.
+func (s *Server) clockRunsLocked(userID string) bool {
+	_, question := s.questionStartTimes[userID]
+	_, wholeQuiz := s.quizStartTimes[userID]
+	return question || wholeQuiz && wholeQuizSeconds(s.quiz) > 0
+}
+
 // questionElapsedLocked is _question_elapsed: the seconds since this
 // question's clock started, or the int 0 when its clock is not running.
 func (s *Server) questionElapsedLocked(userID string, questionID int, now time.Time) seconds {

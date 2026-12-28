@@ -33,13 +33,9 @@ func TestQuestionPointsIntegration(t *testing.T) {
 
 	// py: tests/test_question_points.py::TestQuestionPointsIntegration::test_questions_include_points_in_client_data
 	t.Run("points_in_client_data", func(t *testing.T) {
-		res := ts.GetJSON(t, "/")
-		if res.Status != 200 {
-			t.Fatalf("GET /: %d", res.Status)
-		}
-		boot := pageBoot(t, res.Text())
+		questions := studentQuestions(t, ts)
 		for i, want := range []string{"1", "3", "5"} {
-			numIs(t, "points of question "+string(rune('1'+i)), question(t, boot, i)["points"], want)
+			numIs(t, "points of question "+string(rune('1'+i)), questions[i].(map[string]any)["points"], want)
 		}
 	})
 

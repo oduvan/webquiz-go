@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClientQuestion, QuizBoot, Translations } from '../shared/boot';
-import { QuizController } from './controller';
+import { OPENING_NOTICE_MS, QuizController, SKIP_PICTURES_AFTER_MS } from './controller';
+import { chacha20 } from './pictures';
 
 // Texts: a few real ones, every other key shows as "[key]".
 const T = new Proxy(
@@ -16,26 +17,44 @@ function choice(id: number, extra: Partial<ClientQuestion> = {}): ClientQuestion
   return { id, points: 1, time_limit: 0, question: 'Q' + id + '?', options: ['A', 'B', 'C'], is_multiple_choice: false, ...extra } as ClientQuestion;
 }
 
-function makeBoot(overrides: Partial<QuizBoot> = {}): QuizBoot {
+// The questions of the running quiz. The page does not get them with its boot data:
+// the fake server gives them one by one, like the real one.
+let quizQuestions: ClientQuestion[] = [];
+
+function makeBoot({ questions, ...overrides }: Partial<QuizBoot> & { questions?: ClientQuestion[] } = {}): QuizBoot {
+  quizQuestions = questions || [choice(1), choice(2, { is_multiple_choice: true, min_correct: 2 })];
   return {
     state: 'quiz',
     language: 'en',
     translations: T,
     version: 'test',
     title: 'Quiz',
-    questions: [choice(1), choice(2, { is_multiple_choice: true, min_correct: 2 })],
+    pictures: [],
     username_label: 'Name',
     registration_fields: [{ label: 'Group', name: 'group' }],
     show_right_answer: true,
     show_final_list: true,
     quiz_time_limit: 0,
-    quizzes: [],
     ...overrides,
   };
 }
 
-type Reply = { status?: number; json?: unknown; text?: string };
+type Reply = { status?: number; json?: unknown; text?: string; bytes?: Uint8Array<ArrayBuffer> };
 type Handler = (body: Record<string, unknown> | undefined, url: string) => Reply | Promise<Reply>;
+
+// What the server adds to a good reply: the ids of the questions for a known student,
+// and the question that is asked for.
+function withQuestions(url: string, body: Record<string, unknown> | undefined, reply: Reply): Reply {
+  const json = reply.json as Record<string, unknown> | undefined;
+  if (reply.status || !json) return reply;
+  if (url === 'api/question-start') {
+    return { json: { question: quizQuestions.find((question) => question.id === body!.question_id), ...json } };
+  }
+  if (json.user_id && json.approved) {
+    return { json: { question_ids: json.question_order || quizQuestions.map((question) => question.id), ...json } };
+  }
+  return reply;
+}
 
 // A fake server: the first route whose prefix starts the URL answers.
 function fakeServer(routes: Record<string, Handler>) {
@@ -47,9 +66,9 @@ function fakeServer(routes: Record<string, Handler>) {
       calls.push({ url, method: init.method || 'GET', body });
       for (const prefix of Object.keys(routes)) {
         if (url.indexOf(prefix) === 0) {
-          const reply = await routes[prefix](body, url);
+          const reply = withQuestions(url, body, await routes[prefix](body, url));
           const text = reply.text !== undefined ? reply.text : JSON.stringify(reply.json === undefined ? {} : reply.json);
-          return new Response(text, { status: reply.status || 200 });
+          return new Response(reply.bytes || text, { status: reply.status || 200 });
         }
       }
       return new Response('{"error": "not found"}', { status: 404 });
@@ -693,21 +712,228 @@ describe('a stored student', () => {
   });
 });
 
-describe('image preloading', () => {
-  it('loads every question image and image option when the page starts', async () => {
-    const sources: string[] = [];
-    vi.stubGlobal(
-      'Image',
-      class {
-        set src(value: string) {
-          sources.push(value);
-        }
+describe('pictures', () => {
+  const KEY = '01'.repeat(32);
+
+  // A server with one locked picture, "p1"
+  async function withPicture(picture: Handler) {
+    const blobs: Blob[] = [];
+    URL.createObjectURL = (blob) => 'blob:' + blobs.push(blob as Blob); // jsdom has none
+    const boot = makeBoot({ pictures: ['p1'], questions: [choice(1, { image: '/imgs/q.svg', options: ['/imgs/q.svg', 'B'] })] });
+    const result = await registered(boot, {
+      'api/picture/': picture,
+      'api/question-start': () => ({ json: { pictures: { '/imgs/q.svg': { id: 'p1', key: KEY } } } }),
+    });
+    return { ...result, blobs };
+  }
+
+  it('download before the registration and open with the question', async () => {
+    const data = new TextEncoder().encode('<svg/>');
+    chacha20(new Uint8Array(32).fill(1), data); // the same step locks and unlocks
+    const { calls, state, blobs } = await withPicture(() => ({ bytes: data }));
+    expect(calls.map((call) => call.url)).toEqual(['api/picture/p1', 'api/register', 'api/question-start']);
+    expect(state().test.question!.pictures).toEqual({ '/imgs/q.svg': 'blob:1#/imgs/q.svg' });
+    expect(blobs[0].type).toBe('image/svg+xml');
+    expect(blobs[0].size).toBe(6);
+  });
+
+  it('a picture that the server does not have is loaded from its path', async () => {
+    const { state } = await withPicture(() => ({ status: 404, text: '' }));
+    expect(state().test.question!.question.id).toBe(1);
+    expect(state().test.question!.pictures).toEqual({});
+  });
+
+  // A slow server: the picture of question 2 comes when the test calls send()
+  async function withSlowPicture(boot: Partial<QuizBoot>, start: Record<string, unknown> = {}) {
+    URL.createObjectURL = () => 'blob:1';
+    let send = () => {};
+    const result = await registered(makeBoot({ pictures: ['p1'], questions: [choice(1), choice(2, { image: '/imgs/q.png' })], ...boot }), {
+      'api/register': () => ({ json: { ...REGISTERED, question_pictures: { 2: ['p1'] } } }),
+      'api/picture/': () => new Promise((resolve) => (send = () => resolve({ bytes: new Uint8Array(3) }))),
+      'api/question-start': (body) => ({
+        json: { ...start, ...(body!.question_id === 2 ? { pictures: { '/imgs/q.png': { id: 'p1', key: KEY } } } : {}) },
+      }),
+      'api/submit-answer': () => ({ json: { is_correct: true, correct_answer: 0 } }),
+    });
+    const starts = () => result.calls.filter((call) => call.url === 'api/question-start').length;
+    // To the second question
+    result.controller.selectCurrentAnswer(0);
+    result.controller.submitClicked();
+    await flush();
+    result.controller.continueClicked();
+    await vi.advanceTimersByTimeAsync(450 + OPENING_NOTICE_MS);
+    return { ...result, starts, send: () => send() };
+  }
+
+  it('a question waits for its pictures, and its clock starts after that', async () => {
+    const { state, starts, send } = await withSlowPicture({});
+    expect(starts()).toBe(1); // only question 1
+    expect(state().test.opening).toEqual({ picturesPercent: 0, canSkip: false });
+    expect(state().test.progress.text).toBe('Question 2 of 2');
+    expect(state().test.continueButton.hidden).toBe(true);
+    send();
+    await flush();
+    expect(starts()).toBe(2);
+    expect(state().test.opening).toBeNull();
+    expect(state().test.question!.question.id).toBe(2);
+    expect(state().test.question!.pictures).toEqual({ '/imgs/q.png': 'blob:1#/imgs/q.png' });
+  });
+
+  it('a student who waits long may open the question without them', async () => {
+    const { controller, state, starts, send } = await withSlowPicture({});
+    await vi.advanceTimersByTimeAsync(SKIP_PICTURES_AFTER_MS);
+    expect(state().test.opening).toEqual({ picturesPercent: 0, canSkip: true });
+    controller.openWithoutPictures();
+    await flush();
+    expect(starts()).toBe(2);
+    expect(state().test.question!.pictures).toEqual({ '/imgs/q.png': null }); // still on its way
+    send();
+    await flush();
+    expect(state().test.question!.pictures).toEqual({ '/imgs/q.png': 'blob:1#/imgs/q.png' });
+  });
+
+  it('a question does not wait while the clock of the whole quiz runs', async () => {
+    const { state, starts, send } = await withSlowPicture({ quiz_time_limit: 60 }, { quiz_remaining_seconds: 60 });
+    expect(starts()).toBe(2);
+    expect(state().test.opening).toBeNull();
+    expect(state().test.question!.pictures).toEqual({ '/imgs/q.png': null });
+    send();
+    await flush();
+    expect(state().test.question!.pictures).toEqual({ '/imgs/q.png': 'blob:1#/imgs/q.png' });
+  });
+
+  it('after a reload a question whose clock runs does not wait either', async () => {
+    document.cookie = 'user_id=123456;path=/';
+    const student = { valid: true, user_id: '123456', username: 'Anna', approved: true, next_question_index: 1, question_pictures: { 1: ['p0'], 2: ['p1'] } };
+    for (const clockRunning of [false, true]) {
+      const calls = fakeServer({
+        'api/verify-user/': () => ({ json: { ...student, clock_running: clockRunning } }),
+        'api/picture/': () => new Promise(() => {}),
+        'api/question-start': () => ({ json: {} }),
+      });
+      new QuizController(makeBoot({ pictures: ['p0', 'p1'] })).start();
+      await flush();
+      expect(calls.some((call) => call.url === 'api/question-start')).toBe(clockRunning);
+      // Pictures of answered questions are not needed any more
+      expect(calls.filter((call) => call.url.indexOf('api/picture/') === 0).map((call) => call.url)).toEqual(['api/picture/p1']);
+    }
+  });
+});
+
+describe('questions come one by one', () => {
+  it('the page asks for a question only when it opens', async () => {
+    const { controller, calls, state } = await registered(makeBoot(), {
+      'api/submit-answer': () => ({ json: { is_correct: true, correct_answer: 0, test_completed: false } }),
+    });
+    const asked = () => calls.filter((call) => call.url === 'api/question-start').map((call) => call.body!.question_id);
+    controller.selectCurrentAnswer(0);
+    controller.submitClicked();
+    await flush();
+    expect(state().test.continueButton.hidden).toBe(false);
+    expect(asked()).toEqual([1]);
+    controller.continueClicked();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(asked()).toEqual([1, 2]);
+  });
+
+  it('the form stays, with its button off, until the first question comes', async () => {
+    let answer: (reply: Reply) => void = () => undefined;
+    fakeServer({
+      'api/register': () => ({ json: REGISTERED }),
+      'api/question-start': () => new Promise<Reply>((resolve) => (answer = resolve)),
+    });
+    const controller = new QuizController(makeBoot({ registration_fields: [] }));
+    controller.start();
+    await flush();
+    controller.setRegistrationUsername('Anna');
+    void controller.registerUser();
+    await flush();
+    expect(controller.getSnapshot().registration).toMatchObject({ visible: true, busy: true });
+    expect(controller.getSnapshot().test.visible).toBe(false);
+    answer({ json: {} });
+    await flush();
+    expect(controller.getSnapshot().registration).toMatchObject({ visible: false, busy: false });
+    expect(controller.getSnapshot().test).toMatchObject({ visible: true, question: { question: { id: 1 } } });
+  });
+
+  it('while the connection is down the answered question waits, then the next one opens', async () => {
+    let online = true;
+    const { controller, state } = await registered(makeBoot(), {
+      'api/question-start': () => {
+        if (!online) throw new TypeError('Failed to fetch');
+        return { json: {} };
       },
-    );
-    fakeServer({});
-    const boot = makeBoot({ questions: [choice(1, { image: '/imgs/q.png' }), choice(2, { options: ['/imgs/a.png', 'B'] })] });
-    new QuizController(boot).start();
-    expect(sources).toEqual(['imgs/q.png', 'imgs/a.png']);
+      'api/submit-answer': () => ({ json: { is_correct: true, correct_answer: 0, test_completed: false } }),
+    });
+    controller.selectCurrentAnswer(0);
+    controller.submitClicked();
+    await flush();
+    online = false;
+    controller.continueClicked();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state().test.question!.question.id).toBe(1);
+    expect(state().test.continueButton.disabled).toBe(true);
+    online = true;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(state().test.question!.question.id).toBe(2);
+    expect(state().test.progress.text).toBe('Question 2 of 2');
+  });
+
+  it('a refused question shows the reason, and Continue asks again', async () => {
+    let refused = true;
+    const { controller, state } = await registered(makeBoot(), {
+      'api/question-start': (body) => (refused && body!.question_id === 2 ? { status: 404, json: { error: 'User not found' } } : { json: {} }),
+      'api/submit-answer': () => ({ json: { is_correct: true, correct_answer: 0, test_completed: false } }),
+    });
+    controller.selectCurrentAnswer(0);
+    controller.submitClicked();
+    await flush();
+    controller.continueClicked();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(state().test.error).toBe('User not found');
+    expect(state().test.question).toMatchObject({ question: { id: 1 }, animation: '' });
+    expect(state().test.continueButton).toEqual({ hidden: false, disabled: false });
+    refused = false;
+    controller.continueClicked();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(state().test.question!.question.id).toBe(2);
+    expect(state().test.error).toBeNull();
+  });
+
+  it('a refused first question shows the reason, and Continue asks again', async () => {
+    let refused = true;
+    const { controller, state } = await registered(makeBoot(), {
+      'api/question-start': () => (refused ? { status: 500, text: 'oops' } : { json: {} }),
+    });
+    expect(state().registration.visible).toBe(false);
+    expect(state().test).toMatchObject({ visible: true, question: null, error: '[status_check_error]', submit: { hidden: true } });
+    refused = false;
+    controller.continueClicked();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(state().test).toMatchObject({ question: { question: { id: 1 } }, submit: { hidden: false }, continueButton: { hidden: true } });
+  });
+
+  it('a question that comes after the whole-quiz time is over is not shown', async () => {
+    let answer: (reply: Reply) => void = () => undefined;
+    const final = { test_results: [], correct_count: 1, total_count: 2, percentage: 50 };
+    const { controller, calls, state } = await registered(makeBoot({ quiz_time_limit: 10 }), {
+      'api/question-start': (body) =>
+        body!.question_id === 1 ? { json: { quiz_remaining_seconds: 10 } } : new Promise<Reply>((resolve) => (answer = resolve)),
+      'api/submit-answer': (body) => ({ json: body!.selected_answer === null ? { timed_out: true, test_completed: true } : { is_correct: true, correct_answer: 0, test_completed: false } }),
+      'api/verify-user/': () => ({ json: { valid: true, test_completed: true, final_results: final } }),
+    });
+    controller.selectCurrentAnswer(0);
+    controller.submitClicked();
+    await flush();
+    await vi.advanceTimersByTimeAsync(9000);
+    controller.continueClicked();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls[calls.length - 2].body).toEqual({ user_id: '123456', question_id: 2, selected_answer: null });
+    expect(state().results.visible).toBe(true);
+    answer({ json: {} });
+    await flush();
+    expect(state().test.visible).toBe(false);
+    expect(state().results.visible).toBe(true);
   });
 });
 

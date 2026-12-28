@@ -52,7 +52,8 @@ func (s *Server) adminInitialStateLocked(transferRequests []transfer.RequestView
 	}
 }
 
-// websocketAdmin is /ws/admin (local network only).
+// websocketAdmin is /ws/admin. It needs the admin session: the messages have
+// the names and the registration data of the students.
 func (s *Server) websocketAdmin(w http.ResponseWriter, r *http.Request) error {
 	return s.serveWebSocketJoin(w, r, s.adminClients, s.joinAdminSocket)
 }

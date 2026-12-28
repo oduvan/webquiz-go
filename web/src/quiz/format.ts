@@ -1,4 +1,4 @@
-import type { ClientQuestion, Translations } from '../shared/boot';
+import type { Translations } from '../shared/boot';
 import { formatPoints } from '../shared/points';
 import { plain } from '../shared/text';
 
@@ -101,47 +101,6 @@ export function questionDisplay(question: unknown, image: unknown, file: unknown
     display.fallback = plain(image || file || T.no_question_content);
   }
   return display;
-}
-
-// Puts the questions in the student's own order (randomized quizzes). When the
-// order does not match the questions, the original order stays.
-export function applyQuestionOrder(questions: ClientQuestion[], order: unknown): ClientQuestion[] {
-  if (!Array.isArray(order) || order.length === 0) {
-    return questions;
-  }
-  const reordered: ClientQuestion[] = [];
-  order.forEach((questionId) => {
-    for (let i = 0; i < questions.length; i++) {
-      if (questions[i].id === questionId) {
-        reordered.push(questions[i]);
-        break;
-      }
-    }
-  });
-  if (reordered.length === questions.length) {
-    return reordered;
-  }
-  console.warn('Question order mismatch - keeping original order');
-  return questions;
-}
-
-// The image paths of all questions and image options, relative, without repeats.
-export function quizImageUrls(questions: ClientQuestion[]): string[] {
-  const urls: string[] = [];
-  const add = (url: string) => {
-    if (urls.indexOf(url) === -1) urls.push(url);
-  };
-  questions.forEach((question) => {
-    if (question.image) {
-      add(makeRelativePath(question.image));
-    }
-    if (question.type !== 'text' && Array.isArray(question.options)) {
-      question.options.forEach((option) => {
-        if (isImagePath(option)) add(makeRelativePath(option));
-      });
-    }
-  });
-  return urls;
 }
 
 // A random token sent with a registration, so a retried request returns the same user.

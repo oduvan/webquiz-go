@@ -27,6 +27,7 @@ import { AutoClass } from './auto';
 import { analyze } from './checks';
 import { Classroom, CommandError, sleep } from './classroom';
 import { formatTeacherStep } from './elements';
+import { Link } from './network';
 import { makePicture } from './pngs';
 import {
   bigClassScenario,
@@ -170,10 +171,24 @@ async function stopServer(server: ChildProcess): Promise<void> {
   clearTimeout(timer);
 }
 
-/** Save every live stats message the teacher's screen would get. */
-function recordLiveStats(classroom: Classroom, stop: { done: boolean }): Promise<void> {
+/** Log in as the admin; returns the session cookie as "name=value". */
+async function adminCookie(): Promise<string> {
+  const response = await fetch(`http://127.0.0.1:${SERVER_PORT}/api/admin/auth`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ master_key: MASTER_KEY }),
+  });
+  if (!response.ok) throw new Error(`the live stats recorder could not log in: ${response.status}`);
+  return (response.headers.get('set-cookie') ?? '').split(';')[0];
+}
+
+/** Save every live stats message the teacher's screen would get. The socket needs the admin session. */
+async function recordLiveStats(classroom: Classroom, stop: { done: boolean }): Promise<void> {
+  const Cookie = await adminCookie();
   return new Promise((resolve) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${SERVER_PORT}/ws/live-stats`);
+    // Node's WebSocket takes headers in the second argument; the browser type does not know it
+    const options = { headers: { Cookie } } as unknown as string[];
+    const socket = new WebSocket(`ws://127.0.0.1:${SERVER_PORT}/ws/live-stats`, options);
     socket.onmessage = (event) => {
       try {
         classroom.log('live', { message: JSON.parse(String(event.data)) });
@@ -194,7 +209,7 @@ function recordLiveStats(classroom: Classroom, stop: { done: boolean }): Promise
 }
 
 /** The HTTP API behind `harness/student.ts` (POST /cmd) and `harness/teacher.ts` (POST /teacher). */
-function startApi(classroom: Classroom, desks: Map<string, TeacherDesk>): Promise<http.Server> {
+function startApi(classroom: Classroom, desks: Map<string, TeacherDesk>, agentsSee = false): Promise<http.Server> {
   const server = http.createServer((request, response) => {
     const reply = (status: number, text: string) => {
       response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -221,7 +236,8 @@ function startApi(classroom: Classroom, desks: Map<string, TeacherDesk>): Promis
           }
           const data = JSON.parse(raw) as { student: string; cmd: string; arg?: string | null };
           const record = await classroom.command(data.student, data.cmd, data.arg ?? null);
-          reply(200, formatStep(record));
+          const shot = agentsSee && record.screenshot ? `\nSCREENSHOT: ${path.join(classroom.runDir, record.screenshot)}` : '';
+          reply(200, formatStep(record) + shot);
         } catch (error) {
           if (error instanceof CommandError || error instanceof SyntaxError) reply(400, `ERROR: ${error.message}`);
           else reply(500, `ERROR: ${error instanceof Error ? error.message : error}`);
@@ -295,9 +311,11 @@ async function runStudents(scenario: Scenario, withAgents: boolean): Promise<str
     recorder = recordLiveStats(classroom, stop);
     const settings = await teacherStart(classroom, scenario.quiz_file, scenario.start_settings, MASTER_KEY);
 
+    classroom.wholePageShots = Boolean(scenario.agents_see);
+    if (scenario.access_point) classroom.accessPoint = new Link(scenario.access_point);
     const agents = withAgents ? scenario.agents : {};
-    for (const [name, agent] of Object.entries(agents)) await classroom.addStudent(name, agent.device);
-    api = await startApi(classroom, new Map());
+    for (const [name, agent] of Object.entries(agents)) await classroom.addStudent(name, agent.device, 'student', agent.network);
+    api = await startApi(classroom, new Map(), scenario.agents_see);
 
     const meta = {
       kind: 'students',
@@ -311,6 +329,7 @@ async function runStudents(scenario: Scenario, withAgents: boolean): Promise<str
       scripted: scenario.scripted,
       agents,
       expectations: scenario.expectations,
+      time_tolerance: scenario.time_tolerance,
     };
     writeFileSync(path.join(runDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf-8');
     writePrompts(
@@ -323,7 +342,9 @@ async function runStudents(scenario: Scenario, withAgents: boolean): Promise<str
 
     const started = clock();
     const deadline = started + scenario.max_seconds;
-    for (const [name, plan] of Object.entries(scenario.scripted)) await classroom.addStudent(name, plan.device ?? 'desktop');
+    for (const [name, plan] of Object.entries(scenario.scripted)) {
+      await classroom.addStudent(name, plan.device ?? 'desktop', 'student', plan.network);
+    }
     const questionIds = Object.fromEntries(scenario.quiz.questions.map((q, i) => [q.question as string, i + 1]));
     const key = { right: scenario.answers, wrong: wrongAnswers(scenario) };
     const students: Promise<void>[] = Object.entries(scenario.scripted).map(([name, plan], index) =>

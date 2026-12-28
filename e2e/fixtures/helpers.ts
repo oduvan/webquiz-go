@@ -6,10 +6,20 @@ export { startServer };
 export type { RunningServer, StartOptions };
 
 // Same cookie the browser gets from the login form: POST the key, the context keeps the session cookie.
-export async function adminLogin(page: Page, url: string, key = 'test123') {
+async function logIn(page: Page, url: string, key: string) {
   const response = await page.request.post(`${url}/api/admin/auth`, { data: { master_key: key } });
   expect(response.status(), 'admin login').toBe(200);
+}
+
+export async function adminLogin(page: Page, url: string, key = 'test123') {
+  await logIn(page, url, key);
   await page.goto(`${url}/admin/`);
+}
+
+// Live stats need the admin session (in 1.19 they needed none).
+export async function openLiveStats(page: Page, url: string, key = 'test123') {
+  await logIn(page, url, key);
+  await page.goto(`${url}/live-stats/`);
 }
 
 // Opens the quiz page, fills the username (and optional extra fields by name) and registers.

@@ -72,9 +72,10 @@ func TestLanguagesAndKeyCount(t *testing.T) {
 		t.Errorf("Default = %q", Default)
 	}
 	// translations.py has 91 keys in each language (70, and 21 for the manual
-	// check of answers). 2.0 adds 2: the answer verdict.
-	if n := len(Get("uk")); n != 93 {
-		t.Errorf("uk has %d keys, want 93 (the 91 of translations.py and 2 new ones): %v", n, keys(Get("uk")))
+	// check of answers). 2.0 adds 2 for the answer verdict, 2.1 adds 4 for a
+	// question that takes a while to open.
+	if n := len(Get("uk")); n != 97 {
+		t.Errorf("uk has %d keys, want 97 (the 91 of translations.py and 6 new ones): %v", n, keys(Get("uk")))
 	}
 }
 

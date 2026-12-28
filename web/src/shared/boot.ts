@@ -48,27 +48,21 @@ export interface RegistrationField {
   name: string; // the key of the value in the registration request
 }
 
-export interface QuizChoice {
-  filename: string;
-  title: string | null; // the quiz title as text, null when the file has none
-}
-
 // The quiz page (static_dir/index.html, served at "/").
 export interface QuizBoot {
   // "quiz_selection_required": several quiz files and no default.yaml; the
-  // page lists `quizzes` and asks the admin to choose one in the admin panel.
+  // page asks the admin to choose one in the admin panel.
   state: 'quiz' | 'quiz_selection_required';
   language: 'uk' | 'en';
   translations: Translations;
   version: string;
   title: string;
-  questions: ClientQuestion[];
+  pictures: string[]; // ids of all pictures of the quiz; they download early, locked
   username_label: string;
   registration_fields: RegistrationField[];
   show_right_answer: boolean;
   show_final_list: boolean;
   quiz_time_limit: number; // whole-quiz seconds, 0 = no limit
-  quizzes: QuizChoice[];
 }
 
 export interface NetworkURL {
@@ -76,41 +70,30 @@ export interface NetworkURL {
   quiz_url: string;
 }
 
-export interface DownloadableQuiz {
-  name: string;
-  download_path: string;
-  folder: string;
-}
-
-// The admin page (/admin/).
+// The admin page (/admin/). It comes before the login, so it holds nothing
+// private; the rest comes from the admin API and the socket.
 export interface AdminBoot {
   is_trusted_ip: boolean; // log in without the master key
   network_info: { urls: NetworkURL[] };
-  downloadable_quizzes: DownloadableQuiz[];
   version: string;
   tunnel_public_key: string; // "" without a tunnel
   repo_url: string; // the project's repository (internal/version RepoURL): releases and the "new version" check
   pages_url: string; // the online documentation (internal/version PagesURL)
 }
 
-// The values of the config form.
-export interface ConfigFormData {
-  language: unknown; // as written in the config file ("uk" when missing)
-  extra_answers_with_users_csv: boolean;
-  registration: Record<string, unknown>; // the "registration" section as written
-}
-
-// The file manager (/files/). The config values are null when the server runs
-// without a config file; config_data is also null when the file is not valid YAML.
+// The file manager (/files/). It comes before the login, so it only says which
+// tabs there are; the config comes from GET /api/admin/config.
 export interface FilesBoot {
   is_trusted_ip: boolean;
-  config_content: string | null;
-  config_path: string | null;
-  config_data: ConfigFormData | null;
+  config: boolean; // show the Config tab: the server has a config file
+  wifi: boolean; // show the Wi-Fi tab: a Raspberry Pi with the ready-made image
 }
 
-// The live stats page (/live-stats/): everything comes over its WebSocket.
-export type LiveStatsBoot = Record<string, never>;
+// The live stats page (/live-stats/): after the login everything comes over
+// its WebSocket.
+export interface LiveStatsBoot {
+  is_trusted_ip: boolean; // no master key needed
+}
 
 // The CSV table page (/files/csv/<name>): it reads the file name from its address.
 export type CsvTableBoot = Record<string, never>;

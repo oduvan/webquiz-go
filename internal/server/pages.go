@@ -60,24 +60,24 @@ const (
 // templates/quiz_selection_required.html instead.
 type QuizBoot struct {
 	// State is "quiz", or "quiz_selection_required" when several quiz files
-	// exist and none is default.yaml: the page then lists Quizzes and asks
-	// the admin to choose one in the admin panel.
+	// exist and none is default.yaml: the page then asks the admin to choose
+	// one in the admin panel. Python also listed the files there (QUIZ_LIST);
+	// everybody sees this page, so the names stay in the admin panel.
 	State        string            `json:"state"`
 	Language     string            `json:"language"`     // the interface language: "uk" or "en"
 	Translations map[string]string `json:"translations"` // TRANSLATIONS_JSON: every text of translations.py
 	Version      string            `json:"version"`      // WEBQUIZ_VERSION
 
-	Title string `json:"title"` // QUIZ_TITLE: shown as plain text
-	// Questions is QUESTIONS_DATA: the questions without their answers (see
-	// clientQuestions).
-	Questions          []map[string]any    `json:"questions"`
+	// Python's page also held all questions (QUESTIONS_DATA), so everybody could
+	// read them before the registration. Now question-start gives them one by one.
+	// Only the pictures come early, locked (see pictures.go): these are their ids.
+	Pictures           []string            `json:"pictures"`
+	Title              string              `json:"title"`               // QUIZ_TITLE: shown as plain text
 	UsernameLabel      string              `json:"username_label"`      // USERNAME_LABEL: config label or the translated one
 	RegistrationFields []RegistrationField `json:"registration_fields"` // REGISTRATION_FIELDS: the extra fields of the form
 	ShowRightAnswer    bool                `json:"show_right_answer"`   // SHOW_RIGHT_ANSWER
 	ShowFinalList      bool                `json:"show_final_list"`     // SHOW_FINAL_LIST
 	QuizTimeLimit      int                 `json:"quiz_time_limit"`     // QUIZ_TIME_LIMIT: whole-quiz seconds, 0 = none
-
-	Quizzes []QuizChoice `json:"quizzes"` // QUIZ_LIST: the quiz files (state quiz_selection_required only)
 }
 
 // RegistrationField is an extra field of the registration form. Name is the
@@ -88,21 +88,16 @@ type RegistrationField struct {
 	Name  string `json:"name"`
 }
 
-// QuizChoice is a quiz file on the "select a quiz first" page. Title is the
-// quiz title as text (Python's str()), or null when the file has none.
-type QuizChoice struct {
-	Filename string  `json:"filename"`
-	Title    *string `json:"title"`
-}
-
 // AdminBoot is the boot data of the admin page (/admin/): the constants
-// Python injected into admin.html, plus the project addresses.
+// Python injected into admin.html, plus the project addresses. The page is
+// sent before the login, so the downloadable quizzes (DOWNLOADABLE_QUIZZES)
+// are not here: their links lead to quiz files with the answers. They come
+// with the quiz list (adminListQuizzes).
 type AdminBoot struct {
-	IsTrustedIP         bool                   `json:"is_trusted_ip"`        // IS_TRUSTED_IP: log in without the key
-	NetworkInfo         NetworkInfo            `json:"network_info"`         // NETWORK_INFO
-	DownloadableQuizzes []DownloadableQuizInfo `json:"downloadable_quizzes"` // DOWNLOADABLE_QUIZZES (never the tokens)
-	Version             string                 `json:"version"`              // WEBQUIZ_VERSION
-	TunnelPublicKey     string                 `json:"tunnel_public_key"`    // TUNNEL_PUBLIC_KEY: "" without a tunnel
+	IsTrustedIP     bool        `json:"is_trusted_ip"`     // IS_TRUSTED_IP: log in without the key
+	NetworkInfo     NetworkInfo `json:"network_info"`      // NETWORK_INFO
+	Version         string      `json:"version"`           // WEBQUIZ_VERSION
+	TunnelPublicKey string      `json:"tunnel_public_key"` // TUNNEL_PUBLIC_KEY: "" without a tunnel
 	// RepoURL and PagesURL are internal/version's addresses: release
 	// downloads, the "new version" check and the online docs. The Python page
 	// had its own addresses in the code; the Go project keeps them in one place.
@@ -130,22 +125,21 @@ type DownloadableQuizInfo struct {
 	Folder       string `json:"folder"`
 }
 
-// FilesBoot is the boot data of the file manager (/files/): the constants
-// Python injected into files.html. The three config values are null when the
-// server runs without a config file.
+// FilesBoot is the boot data of the file manager (/files/). The page is sent
+// before the login, so it only says which tabs there are. Python also put the
+// config file into the page (CONFIG_CONTENT, CONFIG_PATH, CONFIG_DATA); here
+// it comes from GET /api/admin/config after the login.
 type FilesBoot struct {
-	IsTrustedIP   bool    `json:"is_trusted_ip"`  // IS_TRUSTED_IP
-	ConfigContent *string `json:"config_content"` // CONFIG_CONTENT: the config file text
-	ConfigPath    *string `json:"config_path"`    // CONFIG_PATH
-	// ConfigData is CONFIG_DATA for the config form:
-	// {"language", "extra_answers_with_users_csv", "registration"}, or null
-	// when the file is not valid YAML.
-	ConfigData any `json:"config_data"`
+	IsTrustedIP bool `json:"is_trusted_ip"` // IS_TRUSTED_IP
+	Config      bool `json:"config"`        // show the Config tab: the server has a config file
+	WiFi        bool `json:"wifi"`          // show the Wi-Fi tab (Options.WiFiConfig)
 }
 
-// LiveStatsBoot is the boot data of the live stats page (/live-stats/).
-// The page gets everything over its WebSocket.
-type LiveStatsBoot struct{}
+// LiveStatsBoot is the boot data of the live stats page (/live-stats/). The
+// page logs in like the admin panel and gets everything over its WebSocket.
+type LiveStatsBoot struct {
+	IsTrustedIP bool `json:"is_trusted_ip"` // no master key needed
+}
 
 // CSVTableBoot is the boot data of the CSV table page (/files/csv/{name}).
 // The page reads the file name from its own address.
@@ -226,16 +220,10 @@ func renderPage(pages fs.FS, file, title string, boot any, absoluteAssets bool) 
 	return []byte(html), nil
 }
 
-var (
-	textEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-	attrEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#x27;")
-)
+var textEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // escapeHTMLText is Python's html.escape(text, quote=False).
 func escapeHTMLText(text string) string { return textEscaper.Replace(text) }
-
-// escapeHTMLAttr is Python's html.escape(text).
-func escapeHTMLAttr(text string) string { return attrEscaper.Replace(text) }
 
 // registrationFieldName is the key of a registration field:
 // field_label.lower().replace(" ", "_").
@@ -252,48 +240,43 @@ func interfaceLanguage(language string) string {
 	return i18n.Default
 }
 
-// clientQuestions is the question list of the quiz page, without the
-// answers: for a choice question its options, is_multiple_choice and (for
-// several answers) min_correct; for a text question (Question.IsText)
-// type "text" and default_value. Every question has id, points and
-// time_limit (effective seconds, 0 = none); question, image and file only
-// when set (file as "/attach/<name>").
-func clientQuestions(q *quiz.Quiz) []map[string]any {
-	list := make([]map[string]any, 0, len(q.Questions))
-	for _, question := range q.Questions {
-		item := map[string]any{"id": question.ID(), "points": question.Points()}
-		if question.IsText() {
-			item["type"] = "text"
-			defaultValue, ok := question["default_value"]
-			if !ok {
-				defaultValue = ""
-			}
-			item["default_value"] = defaultValue
-		} else {
-			item["options"] = question["options"]
-			item["is_multiple_choice"] = question.IsMultipleChoice()
-			if question.IsMultipleChoice() {
-				minCorrect, ok := question["min_correct"]
-				if !ok {
-					correct, _ := pyval.List(question["correct_answer"])
-					minCorrect = len(correct)
-				}
-				item["min_correct"] = minCorrect
-			}
-		}
-		if text, ok := question["question"]; ok && pyval.Truthy(text) {
-			item["question"] = text
-		}
-		if image, ok := question["image"]; ok && pyval.Truthy(image) {
-			item["image"] = image
-		}
-		if file := question.File(); file != "" {
-			item["file"] = file
-		}
-		item["time_limit"] = q.QuestionTimeLimits[question.ID()]
-		list = append(list, item)
+// clientQuestion is a question as the page gets it, without the answer: for a
+// choice question its options, is_multiple_choice and (for several answers)
+// min_correct; for a text question (Question.IsText) type "text" and
+// default_value. Every question has id, points and time_limit (effective
+// seconds, 0 = none); question, image and file only when set (file as
+// "/attach/<name>").
+func clientQuestion(q *quiz.Quiz, question quiz.Question) map[string]any {
+	item := map[string]any{
+		"id":         question.ID(),
+		"points":     question.Points(),
+		"time_limit": q.QuestionTimeLimits[question.ID()],
 	}
-	return list
+	if question.IsText() {
+		item["type"] = "text"
+		item["default_value"] = valueOr(question, "default_value", "")
+	} else {
+		item["options"] = question["options"]
+		item["is_multiple_choice"] = question.IsMultipleChoice()
+		if question.IsMultipleChoice() {
+			minCorrect, ok := question["min_correct"]
+			if !ok {
+				correct, _ := pyval.List(question["correct_answer"])
+				minCorrect = len(correct)
+			}
+			item["min_correct"] = minCorrect
+		}
+	}
+	if text, ok := question["question"]; ok && pyval.Truthy(text) {
+		item["question"] = text
+	}
+	if image, ok := question["image"]; ok && pyval.Truthy(image) {
+		item["image"] = image
+	}
+	if file := question.File(); file != "" {
+		item["file"] = file
+	}
+	return item
 }
 
 // wholeQuizSeconds is _whole_quiz_seconds: the whole-quiz limit, 0 when the
@@ -322,13 +305,12 @@ func (s *Server) quizBootLocked() QuizBoot {
 		Translations:       s.translations,
 		Version:            version.Version,
 		Title:              s.quiz.Title,
-		Questions:          clientQuestions(s.quiz),
+		Pictures:           s.pictureIDsLocked(),
 		UsernameLabel:      usernameLabel,
 		RegistrationFields: fields,
 		ShowRightAnswer:    s.quiz.ShowRightAnswer,
 		ShowFinalList:      s.quiz.ShowFinalList,
 		QuizTimeLimit:      wholeQuizSeconds(s.quiz),
-		Quizzes:            []QuizChoice{},
 	}
 }
 
@@ -347,21 +329,11 @@ func (s *Server) writeQuizPageLocked() error {
 }
 
 // writeSelectionPageLocked is create_admin_selection_page: the quiz page
-// says that the admin must choose a quiz, and lists the quiz files. The
-// caller holds mu.
-func (s *Server) writeSelectionPageLocked(files []quizFile) error {
+// says that the admin must choose a quiz. The caller holds mu.
+func (s *Server) writeSelectionPageLocked() error {
 	boot := s.quizBootLocked()
 	boot.State = quizStateSelectionRequired
 	boot.Title = ""
-	boot.Questions = []map[string]any{}
-	for _, f := range files {
-		choice := QuizChoice{Filename: f.Filename}
-		if pyval.Truthy(f.Title) {
-			title := pyval.Str(f.Title)
-			choice.Title = &title
-		}
-		boot.Quizzes = append(boot.Quizzes, choice)
-	}
 	page, err := renderPage(s.pages, quizPageFile, selectionPageTitle, boot, false)
 	if err != nil && page == nil {
 		return err
@@ -401,25 +373,19 @@ func (s *Server) servePage(w http.ResponseWriter, file, title string, boot any) 
 func (s *Server) serveAdminPage(w http.ResponseWriter, r *http.Request) error {
 	trusted := s.isTrustedIP(getClientIP(r))
 	var serverConfig config.ServerConfig
-	var quizzes []config.DownloadableQuiz
 	var publicKeyPath string
 	s.withLock(func() {
 		serverConfig = s.cfg.Server
-		quizzes = slices.Clone(s.cfg.Quizzes)
 		publicKeyPath = s.cfg.Tunnel.PublicKey
 	})
 
 	boot := AdminBoot{
-		IsTrustedIP:         trusted,
-		NetworkInfo:         NetworkInfo{URLs: s.networkURLs(serverConfig)},
-		DownloadableQuizzes: make([]DownloadableQuizInfo, 0, len(quizzes)),
-		Version:             version.Version,
-		TunnelPublicKey:     s.tunnelPublicKey(publicKeyPath),
-		RepoURL:             version.RepoURL,
-		PagesURL:            version.PagesURL,
-	}
-	for _, q := range quizzes {
-		boot.DownloadableQuizzes = append(boot.DownloadableQuizzes, DownloadableQuizInfo{Name: q.Name, DownloadPath: q.DownloadPath, Folder: q.Folder})
+		IsTrustedIP:     trusted,
+		NetworkInfo:     NetworkInfo{URLs: s.networkURLs(serverConfig)},
+		Version:         version.Version,
+		TunnelPublicKey: s.tunnelPublicKey(publicKeyPath),
+		RepoURL:         version.RepoURL,
+		PagesURL:        version.PagesURL,
 	}
 	return s.servePage(w, adminPageFile, adminPageTitle, boot)
 }
@@ -455,63 +421,14 @@ func (s *Server) tunnelPublicKey(path string) string {
 
 // serveFilesPage is serve_files_page (/files/).
 func (s *Server) serveFilesPage(w http.ResponseWriter, r *http.Request) error {
-	trusted := s.isTrustedIP(getClientIP(r))
-	var path string
-	s.withLock(func() { path = s.cfg.ConfigPath })
-	boot := FilesBoot{IsTrustedIP: trusted}
-	if path != "" {
-		content, data := s.readConfigForForm(path)
-		boot.ConfigContent = &content
-		boot.ConfigPath = &path
-		boot.ConfigData = data
-	}
+	boot := FilesBoot{IsTrustedIP: s.isTrustedIP(getClientIP(r)), WiFi: s.wifiConfig != ""}
+	s.withLock(func() { boot.Config = s.cfg.ConfigPath != "" })
 	return s.servePage(w, filesPageFile, filesPageTitle, boot)
 }
 
-// readConfigForForm reads the config file for the file manager: its text and
-// the values of the config form (nil when the file is not valid YAML, an
-// empty text when it cannot be read).
-func (s *Server) readConfigForForm(path string) (string, any) {
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		s.log.Warn(fmt.Sprintf("Could not read config file: %v", err))
-		return "", nil
-	}
-	content := string(raw)
-	defaults := map[string]any{"language": "uk", "extra_answers_with_users_csv": false, "registration": map[string]any{}}
-	if pyval.Strip(content) == "" {
-		return content, defaults
-	}
-	parsed, err := pyval.LoadYAML(raw)
-	if err != nil {
-		s.log.Warn(fmt.Sprintf("Could not read config file: %v", err))
-		return content, nil
-	}
-	m, ok := parsed.(map[string]any)
-	if !ok || len(m) == 0 {
-		return content, defaults
-	}
-	language, ok := m["language"]
-	if !ok {
-		language = "uk"
-	}
-	registration, ok := m["registration"].(map[string]any)
-	if !ok {
-		registration = map[string]any{}
-	}
-	return content, map[string]any{
-		"language":                     language,
-		"extra_answers_with_users_csv": pyval.Truthy(m["extra_answers_with_users_csv"]),
-		"registration":                 registration,
-	}
-}
-
 // serveLiveStatsPage is serve_live_stats_page (/live-stats/).
-func (s *Server) serveLiveStatsPage(w http.ResponseWriter, _ *http.Request) error {
-	return s.servePage(w, liveStatsPageFile, liveStatsPageTitle, LiveStatsBoot{})
+func (s *Server) serveLiveStatsPage(w http.ResponseWriter, r *http.Request) error {
+	return s.servePage(w, liveStatsPageFile, liveStatsPageTitle, LiveStatsBoot{IsTrustedIP: s.isTrustedIP(getClientIP(r))})
 }
 
 // serveReviewPage is serve_review_page (/review/). Its title is the

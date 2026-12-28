@@ -18,6 +18,10 @@ export interface QuestionTimer {
 export interface QuestionView {
   key: number;
   question: ClientQuestion;
+  // Image path -> address of the unlocked picture, null while it is on its way. A path that is
+  // not here loads in the usual way.
+  pictures: Record<string, string | null>;
+  picturesPercent: number; // how much of the pictures is here, 0-100
   animation: '' | 'question-fade-in' | 'question-fade-out';
   selected: number[]; // selected option indexes
   feedback: Record<number, FeedbackClass[]>; // option index -> feedback classes
@@ -114,6 +118,9 @@ export interface ViewState {
     progress: { percent: number; text: string };
     error: string | null;
     containerHidden: boolean; // the explanation step covers the question
+    // The next question takes a while to come: this is shown in place of the old one.
+    // picturesPercent: the question waits for its pictures; null: for the server's reply.
+    opening: { picturesPercent: number | null; canSkip: boolean } | null;
     question: QuestionView | null;
     submit: { hidden: boolean; disabled: boolean };
     continueButton: { hidden: boolean; disabled: boolean };

@@ -26,9 +26,9 @@ func TestDecimalPointsScoring(t *testing.T) {
 	t.Run("decimal_points_sent_to_client", func(t *testing.T) {
 		t.Parallel()
 		ts := quizServer(t, decimalPointsQuiz())
-		boot := pageBoot(t, ts.GetJSON(t, "/").Text())
+		questions := studentQuestions(t, ts)
 		for i, want := range []string{"0.5", "1.25", "2.25"} {
-			numIs(t, "points", question(t, boot, i)["points"], want)
+			numIs(t, "points", questions[i].(map[string]any)["points"], want)
 		}
 	})
 

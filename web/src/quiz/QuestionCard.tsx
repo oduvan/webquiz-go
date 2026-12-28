@@ -2,8 +2,17 @@ import type { KeyboardEvent } from 'react';
 import type { ChoiceQuestion, Translations } from '../shared/boot';
 import { plain } from '../shared/text';
 import type { QuizController } from './controller';
-import { fileName, isImagePath, makeRelativePath, pointsBadgeText } from './format';
+import { fileName, fillText, isImagePath, makeRelativePath, pointsBadgeText } from './format';
 import type { FeedbackClass, QuestionView } from './types';
+
+// A picture of the question. While it is still on its way, a box says so.
+function Picture({ path, view, alt, className, T }: { path: string; view: QuestionView; alt: string; className: string; T: Translations }) {
+  const address = view.pictures[path];
+  if (address === null) {
+    return <span className="picture-loading">{fillText(T.loading_pictures, { percent: view.picturesPercent })}</span>;
+  }
+  return <img src={address || makeRelativePath(path)} alt={alt} className={className} />;
+}
 
 // The label an answered option shows; one label per option, the last class wins as in the old CSS.
 function feedbackLabel(classes: FeedbackClass[], T: Translations): string | null {
@@ -52,7 +61,7 @@ function Options({ question, view, controller }: { question: ChoiceQuestion; vie
             <span className="option-marker" aria-hidden="true" />
             {image ? (
               <div className="option-content">
-                <img src={makeRelativePath(option)} alt={String(index + 1)} className="option-image" />
+                <Picture path={plain(option)} view={view} alt={String(index + 1)} className="option-image" T={T} />
               </div>
             ) : (
               <span className="option-text">{plain(option)}</span>
@@ -119,10 +128,14 @@ export function QuestionCard({ view, controller }: { view: QuestionView; control
           {plain(question.question)}
         </h3>
       ) : null}
-      {question.image ? (
+      {question.image && view.pictures[plain(question.image)] === null ? (
+        <div className="px-3 md:px-0">
+          <Picture path={plain(question.image)} view={view} alt="" className="" T={T} />
+        </div>
+      ) : question.image ? (
         <a href={makeRelativePath(question.image)} target="_blank" rel="noopener noreferrer">
           {/* The file name as alt text: a missing image still shows as a box with its name */}
-          <img src={makeRelativePath(question.image)} alt={fileName(question.image)} className="question-image quiz-question-img" />
+          <Picture path={plain(question.image)} view={view} alt={fileName(question.image)} className="question-image quiz-question-img" T={T} />
         </a>
       ) : null}
       {question.file ? (

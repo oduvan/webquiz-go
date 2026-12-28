@@ -58,7 +58,7 @@ var pythonRoutes = []route{
 	{"GET", "/api/transfer/download/token123/quizzes/test_quiz.yaml", "public"},
 	{"POST", "/api/transfer/result", "public"},
 
-	{"GET", "/ws/admin", "local"},
+	{"GET", "/ws/admin", "admin"}, // "local" in Python: see private_data_test.go
 
 	{"GET", "/files/", "local"},
 	{"GET", "/files/csv/answers.csv", "local"},
@@ -69,7 +69,7 @@ var pythonRoutes = []route{
 	{"PUT", "/api/files/quizzes/save/test_quiz.yaml", "admin"},
 
 	{"GET", "/live-stats/", "local"},
-	{"GET", "/ws/live-stats", "local"},
+	{"GET", "/ws/live-stats", "admin"}, // "local" in Python: see private_data_test.go
 
 	{"GET", "/review/", "local"},
 	{"GET", "/ws/review", "admin"},

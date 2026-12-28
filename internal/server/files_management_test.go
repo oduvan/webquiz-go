@@ -96,9 +96,9 @@ func TestFilesPageServesHTML(t *testing.T) {
 		t.Fatalf("%d %s", res.Status, res.Header.Get("Content-Type"))
 	}
 	// The login form (auth-section) and the files panel are parts of the
-	// React page; the server gives it what they need.
+	// React page; the server gives it what they need before the login.
 	boot := pageBoot(t, res.Text())
-	for _, key := range []string{"is_trusted_ip", "config_content", "config_path", "config_data"} {
+	for _, key := range []string{"is_trusted_ip", "config", "wifi"} {
 		if _, ok := boot[key]; !ok {
 			t.Errorf("boot data has no %q: %v", key, boot)
 		}

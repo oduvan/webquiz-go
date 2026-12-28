@@ -220,4 +220,27 @@ test.describe('File manager login', () => {
     await expect(page.locator('#files-panel')).toBeVisible();
     await expect(page.locator('#transfer-panel')).toHaveCount(0);
   });
+
+  // In 1.19 the page had the whole config in it, with the master key, before the login
+  test('the config comes after the login', async ({ page, server }) => {
+    const response = await page.goto(`${server.url}/files/`);
+    expect(await response!.text()).not.toContain('test123');
+
+    await page.locator('#master-key').fill('test123');
+    await page.locator('#master-key').press('Enter');
+    await page.locator('#config-tab-button').click();
+    await expect(page.locator('#config-file-path')).toHaveText(/webquiz\.yaml$/);
+    await page.getByRole('button', { name: 'YAML' }).click();
+    await expect(page.locator('#config-editor')).toHaveValue(readFileSync(path.join(server.dir, 'webquiz.yaml'), 'utf-8'));
+  });
+
+  test('without the config there is a message and nothing to save', async ({ page, server }) => {
+    await page.route('**/api/admin/config', (route) => route.fulfill({ status: 500, json: { error: 'disk problem' } }));
+    await page.goto(`${server.url}/files/`);
+    await page.locator('#master-key').fill('test123');
+    await page.locator('#master-key').press('Enter');
+    await page.locator('#config-tab-button').click();
+    await expect(page.locator('#config-tab .message.error')).toHaveText('disk problem');
+    await expect(page.locator('.save-config-btn')).toHaveCount(0);
+  });
 });

@@ -3,9 +3,15 @@ package server
 import "net/http"
 
 // routes is the route table of create_app (server.py of WebQuiz 1.19), in
-// the same order, plus /assets/ for the built web pages. Every route has its
-// Python method and guard. A handler that a later task builds answers 501
-// until then; its name is the Python method's name.
+// the same order, plus /assets/ for the built web pages, /api/files/wifi
+// for the Wi-Fi settings of a Raspberry Pi, GET /api/admin/config and /api/picture/. Every
+// route has its Python method and guard, except the two sockets marked below.
+// A handler that a later task builds answers 501 until then; its name is the
+// Python method's name.
+//
+// A localOnly route answers every device of the local network, students too.
+// So the pages behind it hold nothing private: they ask an adminOnly route
+// after the login. private_data_test.go checks this.
 //
 // The static routes at the end behave like aiohttp's add_static: GET on a
 // path that no route has goes to static_dir (404 when there is no such
@@ -20,6 +26,7 @@ func (s *Server) routes() http.Handler {
 	handle("POST /api/submit-answer", public, s.submitAnswer)
 	handle("POST /api/question-start", public, s.questionStart)
 	handle("GET /api/verify-user/{user_id}", public, s.verifyUserID)
+	handle("GET /api/picture/{id}", public, s.servePicture) // pictures.go; new in the Go version
 
 	// Admin pages and API
 	handle("GET /admin/{$}", localOnly, s.serveAdminPage)                  // pages.go
@@ -41,6 +48,7 @@ func (s *Server) routes() http.Handler {
 	handle("GET /api/admin/list-files", adminOnly, s.adminListFiles)
 	handle("GET /api/admin/list-checker-templates", adminOnly, s.adminListCheckerTemplates)
 	handle("POST /api/admin/download-quiz", adminOnly, s.adminDownloadQuiz) // admin_config.go from here
+	handle("GET /api/admin/config", adminOnly, s.adminGetConfig)
 	handle("PUT /api/admin/config", adminOnly, s.adminUpdateConfig)
 
 	// Tunnel (admin_config.go)
@@ -57,7 +65,8 @@ func (s *Server) routes() http.Handler {
 	handle("GET /api/transfer/download/{token}/{type}/{filename}", public, s.transferDownload)
 	handle("POST /api/transfer/result", public, s.transferResult)
 
-	handle("GET /ws/admin", localOnly, s.websocketAdmin) // websocket.go
+	// The two sockets marked "closed" were open to the whole local network in Python.
+	handle("GET /ws/admin", adminOnly, s.websocketAdmin) // websocket.go; closed
 
 	// Files
 	handle("GET /files/{$}", localOnly, s.serveFilesPage)               // pages.go
@@ -67,10 +76,12 @@ func (s *Server) routes() http.Handler {
 	handle("GET /api/files/{type}/view/{filename}", adminOnly, s.filesView)
 	handle("GET /api/files/{type}/download/{filename}", adminOnly, s.filesDownload)
 	handle("PUT /api/files/quizzes/save/{filename}", adminOnly, s.filesSaveQuiz)
+	handle("GET /api/files/wifi", adminOnly, s.filesWiFi) // wifi.go
+	handle("PUT /api/files/wifi", adminOnly, s.filesSaveWiFi)
 
 	// Live stats
 	handle("GET /live-stats/{$}", localOnly, s.serveLiveStatsPage) // pages.go
-	handle("GET /ws/live-stats", localOnly, s.websocketLiveStats)  // websocket.go
+	handle("GET /ws/live-stats", adminOnly, s.websocketLiveStats)  // websocket.go; closed
 
 	// Manual check of answers by teachers (review_socket.go)
 	handle("GET /review/{$}", localOnly, s.serveReviewPage) // pages.go

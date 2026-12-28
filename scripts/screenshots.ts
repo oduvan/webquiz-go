@@ -7,7 +7,7 @@
 //
 // To take only some groups of shots, name them after "--", for example
 // "npm --prefix scripts run screenshots -- review" (groups: fresh, classroom,
-// review).
+// review, wifi).
 //
 // The script starts servers with a small sample quiz (in Ukrainian, because the
 // screenshots are shared by docs/uk and docs/en), drives the pages with
@@ -118,6 +118,7 @@ interface StartOptions {
   quizzes?: Record<string, Dict>;
   // Files to write into the folder before the start: path inside the folder -> text
   files?: Record<string, string>;
+  env?: Record<string, string>;
 }
 
 // Starts the binary in a new temp folder. JSON is valid YAML, so the config and
@@ -127,7 +128,8 @@ async function startServer(options: StartOptions = {}): Promise<Server> {
   const port = await freePort();
   const config: Dict = {
     language: 'uk',
-    server: { port },
+    // An example address, so the shots do not show the network of this computer
+    server: { port, url_format: 'http://192.168.1.100:8080/' },
     admin: { master_key: MASTER_KEY, trusted_ips: [] },
     ...(options.config ?? {}),
   };
@@ -142,8 +144,9 @@ async function startServer(options: StartOptions = {}): Promise<Server> {
     mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     writeFileSync(path.join(dir, name), text);
   }
-  const env = { ...process.env, WEBQUIZ_BINARY_DIR: dir, WEBQUIZ_IS_BINARY: '0' } as Record<string, string>;
+  const env = { ...process.env, WEBQUIZ_BINARY_DIR: dir, WEBQUIZ_IS_BINARY: '0', ...options.env } as Record<string, string>;
   delete env.WEBQUIZ_MASTER_KEY;
+  if (!options.env?.WEBQUIZ_WIFI_CONF) delete env.WEBQUIZ_WIFI_CONF;
   const child: ChildProcess = spawn(binary, ['--config', path.join(dir, 'webquiz.yaml'), '--port', String(port)], {
     cwd: dir,
     env,
@@ -424,6 +427,7 @@ async function classroom(browser: Browser): Promise<void> {
     // Live stats
     {
       const { context, page } = await newPage(browser, 1280, 760);
+      await adminLogin(page, server);
       await page.goto(server.url + '/live-stats/');
       await page.locator('#countAll').waitFor();
       await sleep(1500);
@@ -519,10 +523,38 @@ async function reviewPage(browser: Browser): Promise<void> {
   }
 }
 
+// The Wi-Fi tab of the file manager, as on a Raspberry Pi.
+async function wifiTab(browser: Browser): Promise<void> {
+  const server = await startServer({
+    quizzes: { 'default.yaml': geography },
+    files: {
+      'wifi.conf':
+        'SSID="School Wi-Fi"\nPASSWORD="secret-password"\nIPADDR="192.168.1.50"\nGATEWAY="192.168.1.1"\nDNS="8.8.8.8"\nIPPREFIX="24"\n' +
+        'HOTSPOT_SSID="WebQuiz"\nHOTSPOT_PASSWORD="secret-password"\n',
+    },
+    env: { WEBQUIZ_WIFI_CONF: 'wifi.conf' },
+  });
+  try {
+    const { context, page } = await newPage(browser, 1100, 760);
+    await adminLogin(page, server);
+    await page.goto(server.url + '/files/');
+    await page.locator('.tab[data-tab="wifi"]').click();
+    await page.locator('#wifi-ip').waitFor();
+    await waitForToasts(page);
+    // Show the path that a real device has
+    await page.getByText('wifi.conf', { exact: true }).evaluate((element) => (element.textContent = '/mnt/data/wifi.conf'));
+    await page.screenshot({ path: shot('file_manager_wifi.png'), fullPage: true });
+    await context.close();
+  } finally {
+    await server.stop();
+  }
+}
+
 const GROUPS: Record<string, (browser: Browser) => Promise<void>> = {
   fresh: freshStart,
   classroom,
   review: reviewPage,
+  wifi: wifiTab,
 };
 
 async function main(): Promise<void> {

@@ -1,5 +1,6 @@
 // Ports of tests/test_selenium_live_stats_decimal_points.py: clean decimal points on the
 // live stats page, for the student's score and for a question's points.
+import { openLiveStats } from '../../fixtures/helpers';
 import { defaultQuiz, expect, test } from '../../fixtures/quiz';
 
 // py: tests/test_selenium_live_stats_decimal_points.py::test_live_stats_shows_clean_decimal_score
@@ -26,7 +27,7 @@ test('a 0.1 + 0.2 score reads 0.3', async ({ page, request, launch }) => {
     });
   }
 
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await expect(page.locator('body')).toContainText('livedecimal', { timeout: 15000 });
   const body = await page.locator('body').innerText();
   expect(body).not.toContain('0.30000000000000004');
@@ -43,7 +44,7 @@ test('a 0.5 point question shows 0.5 in its header', async ({ page, request, lau
   });
   await request.post(`${server.url}/api/register`, { data: { username: 'indicatoruser' } });
 
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   const indicator = page.locator('.points-indicator').first();
   await expect(indicator).toBeAttached({ timeout: 15000 });
   expect(await indicator.innerHTML()).toContain('0.5');

@@ -37,6 +37,37 @@
   }
 }
 
+.live-login {
+  width: 100%;
+  max-width: 400px;
+  margin: 0 auto;
+}
+
+.live-login h1 {
+  margin: 0 0 20px 0;
+  font-size: 22px;
+  font-weight: bold;
+}
+
+.live-login label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: bold;
+}
+
+/* 16px: a smaller font makes an iPhone zoom in on the field */
+.live-login input {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 15px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--live-card);
+  color: var(--fg);
+  font-size: 16px;
+}
+
 .connection-status {
   flex-shrink: 0;
   margin-bottom: 20px;

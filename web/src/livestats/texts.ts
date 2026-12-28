@@ -1,8 +1,12 @@
 // The texts of the live stats page. Python's templates/live_stats.html had them
 // in English only (translations.py has no live stats texts), so they are kept here
-// as they were.
+// as they were. The login texts are new.
 export const TEXTS = {
   toggleTheme: 'Toggle theme',
+  loginTitle: 'Live statistics',
+  masterKey: 'Master Key:',
+  login: 'Login',
+  loginFailed: 'Authentication failed',
   filterAll: 'All',
   filterInProgress: '🔄 In Progress',
   filterCompleted: '✅ Completed',

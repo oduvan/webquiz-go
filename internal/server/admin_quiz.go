@@ -195,17 +195,22 @@ func (s *Server) adminListQuizzes(w http.ResponseWriter, r *http.Request) error 
 	quizzes := s.listAvailableQuizzes()
 	var current any
 	var forced, onCompletion bool
+	downloadable := []DownloadableQuizInfo{}
 	s.withLock(func() {
 		if name := s.currentQuizName(); name != "" {
 			current = name
 		}
 		forced, onCompletion = s.forceAllCompleted, s.quiz.ShowAnswersOnCompletion
+		for _, q := range s.cfg.Quizzes {
+			downloadable = append(downloadable, DownloadableQuizInfo{Name: q.Name, DownloadPath: q.DownloadPath, Folder: q.Folder})
+		}
 	})
 	return writeJSON(w, http.StatusOK, map[string]any{
 		"quizzes":                    quizzes,
 		"current_quiz":               current,
 		"force_all_completed":        forced,
 		"show_answers_on_completion": onCompletion,
+		"downloadable_quizzes":       downloadable, // Python put them into the page (see AdminBoot)
 	})
 }
 

@@ -101,14 +101,15 @@ func TestMultipleChoiceIntegration(t *testing.T) {
 		if res.Status != 200 {
 			t.Fatalf("GET /: %d", res.Status)
 		}
-		html := res.Text()
+		// The Python page held the questions; the Go page gets them one by one.
+		questions := jsonText(studentQuestions(t, ts))
 		for _, text := range []string{"Single answer: What is 2+2?", "Multiple answers: Which are programming languages?", "Minimum correct: Select at least 2 colors"} {
-			if !strings.Contains(html, text) {
-				t.Errorf("the page does not hold %q", text)
+			if !strings.Contains(questions, text) {
+				t.Errorf("the student does not get %q", text)
 			}
 		}
 		// show_right_answer is "show_right_answer" in the boot JSON.
-		if boot := pageBoot(t, html); boot["show_right_answer"] != true {
+		if boot := pageBoot(t, res.Text()); boot["show_right_answer"] != true {
 			t.Errorf("show_right_answer in the boot data: %v", boot["show_right_answer"])
 		}
 	})
@@ -125,8 +126,10 @@ func TestBackwardCompatibilityExistingQuiz(t *testing.T) {
 	if data := answerOK(t, ts, userID, 1, 2); data["is_correct"] != true {
 		t.Errorf("reply: %v", data)
 	}
-	res := ts.GetJSON(t, "/")
-	if res.Status != 200 || !strings.Contains(res.Text(), "What is the capital of France?") {
+	if res := ts.GetJSON(t, "/"); res.Status != 200 {
 		t.Errorf("GET /: %d", res.Status)
+	}
+	if q := studentQuestions(t, ts)[0].(map[string]any); q["question"] != "What is the capital of France?" {
+		t.Errorf("question 1: %v", q)
 	}
 }
