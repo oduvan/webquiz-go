@@ -83,7 +83,7 @@ func TestPartialSavePersistsDisabledFields(t *testing.T) {
 }
 
 // The Python page had `const CONFIG_DATA = ...;` in a script; the Go page
-// carries the same data as config_data in the boot JSON.
+// asks for the same data after the login.
 // py: tests/test_registration_disabled_fields.py::test_files_page_exposes_disabled_fields
 func TestFilesPageExposesDisabledFields(t *testing.T) {
 	t.Parallel()
@@ -94,11 +94,7 @@ func TestFilesPageExposesDisabledFields(t *testing.T) {
 	if res.Status != 200 {
 		t.Fatalf("config save: %d %s", res.Status, res.Body)
 	}
-	page := admin.GetJSON(t, "/files/")
-	if page.Status != 200 {
-		t.Fatalf("/files/: %d", page.Status)
-	}
-	configData, _ := pageBoot(t, page.Text())["config_data"].(map[string]any)
+	configData, _ := admin.GetJSON(t, "/api/admin/config").JSON(t)["config_data"].(map[string]any)
 	registration, _ := configData["registration"].(map[string]any)
 	if jsonText(registration["fields"]) != `["Grade"]` || jsonText(registration["disabled_fields"]) != `["School","Teacher"]` {
 		t.Errorf("config_data: %v", configData)

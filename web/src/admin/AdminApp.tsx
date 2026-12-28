@@ -20,7 +20,7 @@ import { manualQuestionCount, reviewPageUrls, reviewStatusOf, type ReviewStatus 
 import { connectAdminSocket } from './socket';
 import { StartQuizModal, type StartModalState } from './StartQuizModal';
 import { T } from './texts';
-import type { PendingUser, QuizEntry, TransferChoice, TransferFile, TransferRequest, TunnelInfo } from './types';
+import type { DownloadableQuiz, PendingUser, QuizEntry, TransferChoice, TransferFile, TransferRequest, TunnelInfo } from './types';
 import { documentationURL, isNewer, latestReleaseURL, releasePageURL, versionFromTag } from './version';
 import { draftFromQuiz, newQuizDraft, nextKey, startSettingsFromQuiz, startSettingsPayload } from './wizard';
 
@@ -67,6 +67,7 @@ export function AdminApp({ boot }: { boot: AdminBoot }) {
   const [answersForced, setAnswersForced] = useState(false);
   const [startModal, setStartModal] = useState<StartModalState | null>(null);
   const [editor, setEditor] = useState<{ id: number; start: EditorStart } | null>(null);
+  const [downloadable, setDownloadable] = useState<DownloadableQuiz[]>([]);
   const [downloading, setDownloading] = useState<Record<number, boolean>>({});
 
   // From the admin socket
@@ -91,6 +92,7 @@ export function AdminApp({ boot }: { boot: AdminBoot }) {
         const list: QuizEntry[] = Array.isArray(reply.data.quizzes) ? reply.data.quizzes : [];
         setCurrentQuiz(typeof reply.data.current_quiz === 'string' ? reply.data.current_quiz : null);
         setQuizzes(list);
+        setDownloadable(Array.isArray(reply.data.downloadable_quizzes) ? reply.data.downloadable_quizzes : []);
         // A new list sets the start button's text again, as the old updateButtonVisibility did
         setSwitchText(null);
         // A selected quiz that is gone is not selected any more
@@ -251,8 +253,17 @@ export function AdminApp({ boot }: { boot: AdminBoot }) {
 
   useEffect(() => {
     if (!loggedIn) return undefined;
-    return connectAdminSocket((data) => socketHandler.current(data));
-  }, [loggedIn]);
+    return connectAdminSocket(
+      (data) => socketHandler.current(data),
+      () => {
+        // The server started again and forgot the session. An open editor stays open.
+        if (boot.is_trusted_ip) return false;
+        setLoggedIn(false);
+        showMessage(T.sessionEnded, 'error');
+        return true;
+      },
+    );
+  }, [loggedIn, boot.is_trusted_ip, showMessage]);
 
   // ---- Login ----
 
@@ -492,7 +503,7 @@ export function AdminApp({ boot }: { boot: AdminBoot }) {
   };
 
   const downloadQuiz = async (index: number) => {
-    const quiz = boot.downloadable_quizzes[index];
+    const quiz = downloadable[index];
     if (!quiz) return;
     if (!window.confirm(T.confirmDownload(plain(quiz.name), plain(quiz.download_path)))) return;
     setDownloading((current) => ({ ...current, [index]: true }));
@@ -733,7 +744,7 @@ export function AdminApp({ boot }: { boot: AdminBoot }) {
             />
 
             <DownloadableQuizzesSection
-              quizzes={boot.downloadable_quizzes}
+              quizzes={downloadable}
               downloading={downloading}
               onDownload={(index) => void downloadQuiz(index)}
             />

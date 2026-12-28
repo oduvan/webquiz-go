@@ -118,7 +118,8 @@ func (s *Server) liveStatsInitialStateLocked() map[string]any {
 	}
 }
 
-// websocketLiveStats is /ws/live-stats (local network only).
+// websocketLiveStats is /ws/live-stats. It needs the admin session: the
+// messages have the students' names and results and the right answers.
 func (s *Server) websocketLiveStats(w http.ResponseWriter, r *http.Request) error {
 	return s.serveWebSocket(w, r, s.liveStatsClients, func() any { return s.liveStatsInitialStateLocked() })
 }

@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { formatPoints } from '../shared/points';
 import { plain } from '../shared/text';
+import { Button } from '../shared/ui';
 import type { Filter, LiveStatsClient, LiveView } from './client';
 import {
   formatTime,
@@ -139,8 +140,44 @@ function StatsTable({ view, userIds }: { view: LiveView; userIds: string[] }) {
   );
 }
 
+function LoginForm({ client, error }: { client: LiveStatsClient; error: string }) {
+  const [key, setKey] = useState('');
+  return (
+    <form
+      id="auth-section"
+      className="live-login"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void client.login(key.trim());
+      }}
+    >
+      <h1>{TEXTS.loginTitle}</h1>
+      <label htmlFor="master-key">{TEXTS.masterKey}</label>
+      <input
+        type="password"
+        id="master-key"
+        autoComplete="current-password"
+        autoFocus
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+      />
+      {error ? (
+        <div id="login-error" className="connection-status disconnected" role="alert">
+          {error}
+        </div>
+      ) : null}
+      <Button type="submit" id="login-btn" disabled={key.trim() === ''}>
+        {TEXTS.login}
+      </Button>
+    </form>
+  );
+}
+
 export function LiveStatsPage({ client }: { client: LiveStatsClient }) {
   const view = useSyncExternalStore(client.subscribe, client.getSnapshot);
+  if (view.phase !== 'stats') {
+    return <div className="live-page">{view.phase === 'login' ? <LoginForm client={client} error={view.loginError} /> : null}</div>;
+  }
   const groups = groupUsers(view.users, view.completedUsers, view.completionTimes);
   const shown: Record<Filter, string[]> = { all: groups.all, inProgress: groups.inProgress, completed: groups.completed };
   const userIds = shown[view.filter];

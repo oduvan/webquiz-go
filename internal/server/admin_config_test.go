@@ -237,12 +237,9 @@ func TestConfigFieldsReloadFromFilesPage(t *testing.T) {
 	ts := testutil.StartServer(t, testutil.Options{})
 	admin := ts.AdminClient(t, "test123")
 	okSave(t, saveConfig(t, admin, "registration:\n  fields:\n    - \"Grade\"\n    - \"School\"\n"))
-	page := admin.Do(t, "GET", "/files/", nil)
-	if page.Status != 200 {
-		t.Fatalf("status %d", page.Status)
-	}
-	// The boot data replaces CONFIG_CONTENT of the old page.
-	content, _ := pageBoot(t, page.Text())["config_content"].(string)
+	// The files page asks for the config after the login. Python had it in the
+	// page (CONFIG_CONTENT).
+	content, _ := admin.GetJSON(t, "/api/admin/config").JSON(t)["config_content"].(string)
 	for _, want := range []string{"fields:", "Grade", "School"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("config_content lacks %q: %q", want, content)
@@ -256,12 +253,9 @@ func TestFilesPageIncludesConfigData(t *testing.T) {
 	ts := testutil.StartServer(t, testutil.Options{})
 	admin := ts.AdminClient(t, "test123")
 	okSave(t, saveConfig(t, admin, "registration:\n  approve: true\n  fields:\n    - Grade\n"))
-	page := admin.Do(t, "GET", "/files/", nil)
-	if page.Status != 200 {
-		t.Fatalf("status %d", page.Status)
-	}
-	// The boot data replaces CONFIG_DATA of the old page.
-	data, _ := pageBoot(t, page.Text())["config_data"].(map[string]any)
+	// The files page asks for the config after the login. Python had it in the
+	// page (CONFIG_DATA).
+	data, _ := admin.GetJSON(t, "/api/admin/config").JSON(t)["config_data"].(map[string]any)
 	registration, _ := data["registration"].(map[string]any)
 	if registration == nil || registration["approve"] != true || jsonText(registration["fields"]) != `["Grade"]` {
 		t.Errorf("config_data %v", data)
@@ -443,7 +437,7 @@ func TestConfigFormSaveWhenRegistrationIsTheLastSection(t *testing.T) {
 		}
 	}
 
-	// The answer and the files page show the new values.
+	// The answer and the config for the files page show the new values.
 	if body["config_content"] != saved {
 		t.Errorf("config_content %q, want the saved file", body["config_content"])
 	}
@@ -451,13 +445,9 @@ func TestConfigFormSaveWhenRegistrationIsTheLastSection(t *testing.T) {
 	if data["language"] != "en" || data["extra_answers_with_users_csv"] != false || jsonText(data["registration"]) != wantRegistration {
 		t.Errorf("config_data %v", data)
 	}
-	page := admin.Do(t, "GET", "/files/", nil)
-	if page.Status != 200 {
-		t.Fatalf("files page: status %d", page.Status)
-	}
-	data, _ = pageBoot(t, page.Text())["config_data"].(map[string]any)
+	data, _ = admin.GetJSON(t, "/api/admin/config").JSON(t)["config_data"].(map[string]any)
 	if data["language"] != "en" || jsonText(data["registration"]) != wantRegistration {
-		t.Errorf("config_data of the files page %v", data)
+		t.Errorf("config_data for the files page %v", data)
 	}
 
 	// The new settings run: the quiz page speaks English.
@@ -607,9 +597,10 @@ func TestHotReloadQuizzesList(t *testing.T) {
 	if !strings.Contains(body["message"].(string), "saved and applied") {
 		t.Errorf("message %v", body["message"])
 	}
-	page := admin.Do(t, "GET", "/admin/", nil)
-	if page.Status != 200 || !strings.Contains(page.Text(), "Math Quiz") || !strings.Contains(page.Text(), "Science Quiz") {
-		t.Errorf("the admin page lacks the quizzes (status %d)", page.Status)
+	// The admin page gets them with the quiz list (in Python they were in the page).
+	list := admin.GetJSON(t, "/api/admin/list-quizzes")
+	if list.Status != 200 || !strings.Contains(list.Text(), "Math Quiz") || !strings.Contains(list.Text(), "Science Quiz") {
+		t.Errorf("the quiz list lacks the quizzes: %d %s", list.Status, list.Body)
 	}
 }
 

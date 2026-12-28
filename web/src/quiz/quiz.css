@@ -337,6 +337,22 @@
   min-width: 0;
 }
 
+/* A picture that is still on its way */
+.picture-loading {
+  display: block;
+  margin: 15px 0;
+  padding: 30px 12px;
+  border: 2px dashed var(--quiz-option-border);
+  border-radius: 6px;
+  color: var(--quiz-muted);
+  text-align: center;
+}
+
+.option-content .picture-loading {
+  margin: 0;
+  padding: 12px;
+}
+
 .option-image {
   display: block;
   max-width: 100%;

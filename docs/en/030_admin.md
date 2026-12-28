@@ -1,7 +1,20 @@
 ## WebQuiz Administrative Interface
 
 The **WebQuiz** administrative interface allows you to manage quizzes, view results, approve user requests, and work with files directly through the browser.
-Access to the panel opens automatically if you connect from a local address (`127.0.0.1` or `localhost`), or using a **Master Key** if connecting from another device on the network.
+Access to the panel opens automatically if you connect from a local address (`127.0.0.1` or `localhost`), or using a **Master Key** if connecting from another device on the network. Where to set the key is described in [Configuration](040_config.md#section-admin).
+
+| Page | Address | What it is for |
+|------|---------|----------------|
+| [Admin panel](#main-admin-panel) | `/admin/` | Start and edit quizzes, approve students |
+| [File manager](#file-manager) | `/files/` | Results, logs, quiz files, configuration, Wi-Fi on the Raspberry Pi |
+| [Live statistics](#live-statistics) | `/live-stats/` | See how every student is doing |
+| [Answer review](#answer-review) | `/review/` | Check text answers by hand |
+
+Write the address after the address of the server, for example `http://192.168.1.100:8080/admin/`. After you enter the key once, the browser remembers it for all these pages until you close the browser or stop WebQuiz.
+
+Live statistics asks for the key too, because it shows the names, the answers and the right answers. Do not show this page to students while they are taking the quiz.
+
+The admin panel is in Ukrainian. The file manager and live statistics are in English. The `language` setting changes only the pages that students see. In this chapter, the names of the admin panel buttons are translated.
 
 ---
 
@@ -20,7 +33,14 @@ The main administrative panel page contains essential tools for managing quizzes
 
   You can select multiple quizzes using **Ctrl+click** (or **Cmd+click** on macOS) for individual selection, or **Shift+click** to select a range. When multiple quizzes are selected, you can unite them into a single quiz or delete them together. The united quiz takes its title, description and settings (`show_right_answer`, `randomize_questions`, `show_answers_on_completion`, `show_final_list`) from the first selected quiz, and the questions of all selected quizzes in order.
 
-  You can switch between quizzes or create new ones.
+  The buttons near the list work with the selected quiz:
+  - **Switch to Selected Quiz** — start the selected quiz. When the running quiz is selected, the button is called **Restart Current Quiz**.
+  - **Refresh** (🔄, two round arrows) — read the list of files again, for example after you copied a new file into the `quizzes` folder.
+  - **Edit** (✏️, a pencil) — open the quiz in the [Quiz Editor](#quiz-editor).
+  - **Duplicate** (📋, a clipboard) — make a copy of the quiz with a new name.
+  - **🔗 Unite quizzes** — make one quiz from several selected ones.
+
+  > ⚠️ **Important:** Switching to a quiz and restarting it begin a new run. All students have to register again. The answers of the previous run stay in its CSV files.
 
 - **Starting a quiz: the settings pop-up**
   When you press the button to switch to (or restart) a quiz, a pop-up shows the quiz settings: show correct answers, show answers after everyone finishes, randomize question order, show the question list at the end, show explanations (only when the quiz has explanations; greyed out while correct answers are not shown), and the time limit. The values come from the quiz file. You can change them before pressing **"Запустити"** (Start). The changes apply only to this run of the quiz and are **not** saved in the quiz file. If the running quiz restarts by itself (for example after you save the config or edit this quiz), the same settings stay. Starting another quiz uses that quiz's file values again. With **Per question**, questions that have their own time limit in the file keep it.
@@ -30,12 +50,12 @@ The main administrative panel page contains essential tools for managing quizzes
   The new file will be added to the `quizzes` directory.
 
 - **"Delete Quiz" Button**
-  Allows you to delete the selected quiz from the file system.
+  Deletes the selected quizzes. The running quiz cannot be deleted. WebQuiz keeps a copy of every deleted quiz in the `quizzes` folder with `.deleted_backup` at the end of the name. To bring a quiz back, remove this ending.
 
 - **Pending Approvals**
   This panel appears if manual user approval is enabled in the configuration (`registration.approve: true`, see [Configuration](040_config.md) for details).
   It displays a list of users who have registered but are waiting for approval to start the quiz.
-  Each user shows their name and registration time. Click the **"Approve"** button to allow them to begin.
+  Each user shows their name and the other fields of the registration form, for example the grade. Click the **"Approve"** button to allow them to begin.
   Time is never counted while a participant waits for approval: the timer starts when their page shows the first question (after they press **"Check"**), ensuring fair timing for all participants.
 
 - **Answer Management**
@@ -69,6 +89,7 @@ The main administrative panel page contains essential tools for managing quizzes
   This section appears only if the `tunnel` section is configured in `webquiz.yaml` (see [Configuration](040_config.md) for details).
   It allows you to expose your local quiz server to the internet via SSH reverse tunnel.
   - **Server** — displays the tunnel server hostname
+  - **Socket Name** — the name of this server on the tunnel server, when it has one. Other servers use it to send files here.
   - **Public Key** — your SSH public key that needs to be registered on the tunnel server. Use the **Copy** button to copy it to the clipboard.
   - **Connect/Disconnect** — click to establish or terminate the tunnel connection
 
@@ -96,7 +117,7 @@ The main administrative panel page contains essential tools for managing quizzes
 ![WebQuiz File Manager](../imgs/file_manager.png)
 
 The File Manager is accessed via the **File Manager** link at the bottom of the admin panel.
-It allows you to quickly view, download, edit, and diagnose files created by the server.
+It allows you to quickly view, download, edit, and diagnose files created by the server. If you have not entered the master key in this browser yet, the page asks for it first.
 
 At the top of the page, there's a **search field** to filter files by name, and a **Refresh** button to reload the file list.
 
@@ -114,10 +135,13 @@ At the top of the page, there's a **search field** to filter files by name, and 
   Useful for finding technical errors or checking how the server performed in previous sessions.
 
 - **Quiz Files** — list of quiz YAML files from the `quizzes` folder.
-  You can view and edit quiz files directly. When editing, a **Validate** button checks the YAML syntax before saving.
+  You can edit and download quiz files here. **Edit** opens the text of the file in YAML format (see [Quiz File Format](050_quiz_format.md)). The **Validate YAML** button checks the text without saving it. When you save, the previous text stays in a file with `.backup` at the end of the name. If you save the running quiz, it starts again from the beginning.
 
 - **Config** — the server configuration file (`webquiz.yaml`).
-  You can edit the configuration directly in the browser with syntax highlighting.
+  You can edit the configuration directly in the browser (see [Config Tab](#config-tab)).
+
+- **Wi-Fi** — the network settings of a Raspberry Pi.
+  This tab appears only on a Raspberry Pi with the ready-made image (see [Wi-Fi Tab](#wi-fi-tab-raspberry-pi)).
 
 #### Sending Files to Another Server
 
@@ -149,7 +173,7 @@ When you click the **Table** button for a CSV file, a pop-up window opens displa
 - **selected_answer** — the answer chosen by the participant. It is empty when the time limit ran out (see `time_limit` in the quiz file format)
 - **correct_answer** — the correct answer
 - **is_correct** — whether the answer was correct (True/False)
-- **time_taken** — time spent on the question in seconds
+- **time_taken_seconds** — time spent on the question in seconds
 
 Long text, such as a long question, wraps onto several lines, so you see all columns without scrolling sideways.
 
@@ -171,17 +195,36 @@ This view makes it easy to analyze quiz results without downloading the file.
 
 The **Config** tab provides two ways to edit the server configuration:
 
-**Form view** (default) — a structured form for editing registration settings:
+**Form view** (default) — a structured form for the most common settings:
+- **Quiz interface language** — the language of the pages that students see. Choose Ukrainian or English: the pages have no Russian texts, and the server does not accept this choice.
+- **Generate extra answers-with-users CSV** — makes one more results file, with the name of the student in every row
 - **Require admin approval** — checkbox to enable/disable approval workflow
 - **Username label** — customize the label for the username field
-- **Additional registration fields** — add/remove extra fields (e.g., Grade, School)
+- **Additional registration fields** — add/remove extra fields (e.g., Grade, School). Uncheck the box next to a field to hide it from the registration form without losing its name.
 
 **YAML view** — a text editor for direct YAML editing with full access to all configuration options.
 
 Use the **Form** / **YAML** toggle to switch between views. If you have unsaved changes, you will be asked to confirm before switching. After saving, both views are automatically updated.
 
-- Click **Save Configuration** to save changes
-- Changes are validated before saving, and a backup is created automatically
+- Click **Save Configuration** to save changes.
+- Changes are validated before saving. If there is a mistake, the page shows it, and the file is not changed.
+- After saving, the page says whether everything works already or WebQuiz has to be started again. Which settings need this is described in [When a Change Starts to Work](040_config.md#when-a-change-starts-to-work).
+
+> ⚠️ **Important:** Saving the configuration starts the running quiz again from the beginning. Do not save it while students are answering.
+
+WebQuiz does not keep the previous text of the configuration. Before a big change, copy the text from the **YAML** view to another file.
+
+#### Wi-Fi Tab (Raspberry Pi)
+
+![Wi-Fi Tab](../imgs/file_manager_wifi.png)
+
+On a Raspberry Pi with the ready-made image, the file manager has one more tab, **📶 Wi-Fi**. It has the active settings of the device and the list of saved networks. Here you choose the Wi-Fi network that the device joins, an automatic or a fixed address, and the name and the password of the device's own network (hotspot). Each of them can be changed in a form or as text.
+
+Press **Save Wi-Fi settings**, or **Use** next to a saved network, then turn the Raspberry Pi off and on: the new settings work only after that. Saving does not stop the running quiz.
+
+Every field and button is described in [Wi-Fi Settings](090_raspberry.md#wi-fi-settings).
+
+#### Links at the Bottom
 
 At the bottom of the page, there are quick navigation links: **Back to Admin Panel**, **Quiz Home**, and **Live Stats**.
 
@@ -200,13 +243,19 @@ The editor uses a visual wizard interface for easy question management.
   The filename for the quiz (without the `.yaml` extension).
 
 - **Quiz Name (optional)**
-  A human-readable title for the quiz. If not specified, the filename is used.
+  A human-readable title for the quiz. Students see it at the top of the page. If not specified, they see "Система Тестування" (Testing System).
 
 - **Show Correct Answers**
   If enabled, participants see the correct answers during the quiz and in the final summary table.
 
+- **Show answers after everyone finishes**
+  Appears only while **Show Correct Answers** is off. Students see the correct answers when all of them have finished the quiz. See `show_answers_on_completion` in the quiz file format.
+
 - **Randomize Question Order**
   If enabled, questions are shuffled for each participant. Each student sees questions in a different random order.
+
+- **Show the question list at the end**
+  If enabled, students see the list of all questions on the results screen. If disabled, they see only the result. See `show_final_list` in the quiz file format.
 
 - **Time limit**
   Choose **No time limit**, **Per question** or **Whole test**, and enter the seconds (0 = no limit). For per question, the seconds are the default for every question. See `time_limit` in the quiz file format.
@@ -220,16 +269,24 @@ For each question, you can configure:
 
 - **Question Text** — the question to ask (required if no image is provided)
 
-- **Question Image** — path to an image file (e.g., `/imgs/diagram.png`). Click the folder icon to browse available images. Images are stored in the `quizzes/imgs/` folder.
+- **Question Image** — path to an image file (e.g., `/imgs/diagram.png`). Click the camera icon 📷 to browse available images. Images are stored in the `quizzes/imgs/` folder.
 
-- **File for Download** — attach a file that participants can download when answering the question (e.g., `data.xlsx`). Click the paperclip icon to browse available files. Files are stored in the `quizzes/attach/` folder.
+- **File for Download** — attach a file that participants can download when answering the question (e.g., `data.xlsx`). Click the paperclip icon 📎 to browse available files. Files are stored in the `quizzes/attach/` folder.
 
 - **Question Type** — three types are available:
   - **Single correct answer** — participants select one option from a list
   - **Multiple correct answers** — participants can select multiple options
   - **Text answer** — participants type their answer in a text field (validated using checker code). *This feature is currently in beta testing.*
 
-- **Answer Options** — for single/multiple choice questions, add answer options. Each option can be text or an image path. Mark the correct answer(s) with the radio button or checkbox.
+- **Answer Options** — for single/multiple choice questions, add answer options. Each option can be text or an image path. Mark the correct answer(s) with the radio button or checkbox. The camera icon 📷 next to an option puts an image into it. A question needs at least two options.
+
+- **Minimum correct answers** — only for questions with multiple correct answers. How many of the correct options the student has to choose. Leave it empty if all of them are needed.
+
+- **Fields of a text answer** — they appear when the type is **Text answer**:
+  - **Starting value** — the text that is already in the field when the student opens the question.
+  - **Correct answer** — the text that the student sees after a wrong answer. With **Manual check** on, the teacher sees it on the review page as a sample.
+  - **✍️ Manual check** — the teacher checks the answer on the [review page](#answer-review), so no checker code is needed.
+  - **Checker (Python code)** — the code that decides whether the answer is right. You can choose a ready template above the field. See the quiz file format.
 
 - **Points per Question** — the number of points awarded for a correct answer (default: 1). Questions with more than 1 point show a trophy indicator.
 
@@ -239,13 +296,17 @@ For each question, you can configure:
 
 - **Stick to Previous Question** — when randomization is enabled, this keeps the question adjacent to the previous one. Useful for grouping related questions together.
 
-Questions can be reordered by dragging the handle on the left, and collapsed/expanded by clicking the arrow.
+Questions can be reordered with the **↑** and **↓** buttons or by dragging the handle ☰ on the left, and collapsed/expanded by clicking the header of the question. The **×** button deletes the question.
+
+The header shows small signs, so you see the settings of a collapsed question: a chain 🔗 — the question is stuck to the previous one, a writing hand ✍️ — it is checked by hand, a picture 🖼️ — it has an image, a paperclip 📎 — it has a file, a trophy 🏆 — its points.
 
 #### Saving
 
 - **Save Quiz** — save the quiz and close the editor
 - **Save and Continue** — save the quiz and continue editing
-- **Cancel** — discard changes and close the editor
+- **Cancel** — discard changes and close the editor. The editor does not ask again before it closes.
+
+If you save the running quiz, it starts again from the beginning. The previous text of the quiz stays in the `quizzes` folder in a file with `.backup` at the end of the name.
 
 ---
 
@@ -253,7 +314,7 @@ Questions can be reordered by dragging the handle on the left, and collapsed/exp
 
 ![Live Statistics](../imgs/livestats.png)
 
-The Live Statistics page provides real-time monitoring of quiz progress for all participants. Access it via the **Live Stats** link at the bottom of any admin page.
+The Live Statistics page provides real-time monitoring of quiz progress for all participants. Access it via the **Live Stats** link at the bottom of the admin panel or the file manager. If you have not entered the master key in this browser yet, the page asks for it. The page updates by itself. If it loses the connection to the server, it says so at the top and connects again.
 
 #### Filter Buttons
 
@@ -267,22 +328,24 @@ Each button shows the count of participants in that category.
 #### Statistics Grid
 
 The main area displays a grid with:
-- **User column** — participant names and their IDs
-- **Question columns** — each question text (truncated for display)
+- **User column** — the name of the participant and the points: earned / all points of the quiz
+- **Question columns** — the text of each question (truncated for display). Move the mouse over it to see the whole text. Below the text there are two numbers: how many answers are correct / how many answers there are. The signs mean: a paperclip 📎 — the question has a file, a trophy 🏆 — it gives more than one point, a writing hand ✍️ — the teacher checks it by hand.
 
 #### Color Coding
 
 Each cell shows the participant's answer status:
-- **Red circle** — incorrect answer
+- **Green circle 🟢** — correct answer
+- **Red circle 🔴** — incorrect answer
 - **Stopwatch ⏱** — the time limit ran out, so there is no answer (counts as incorrect)
 - **Hand ✍️** — the answer waits for manual verification (see "Answer Review")
-- **Green background** — correct answer
-- **Yellow background** — currently answering this question
-- **Empty/white** — not yet answered
+- **Yellow circle 🟡** — currently answering this question
+- **White circle ⚪** — not yet answered
 
 Each answered cell also displays the time taken to answer that question.
 
 This view allows you to monitor quiz progress in real-time and identify participants who may be struggling or need assistance.
+
+---
 
 ### Answer Review
 
@@ -311,22 +374,27 @@ Waiting answers are kept in memory. Restarting the quiz or the server drops them
 
 ### Quick Access
 
-At the bottom of each admin interface page, there are convenient links:
-- **← Back to Quiz** — return to the main quiz page.
-- **Quiz Home** — go to the participant interface.
-- **Live Stats** — page with live statistics (number of users, quiz status, active sessions).
-- **✍️ Перевірка відповідей** (Answer review) — the review page for answers that the teacher checks by hand (admin panel only).
+At the bottom of the admin panel there are links to the other pages:
+- **← Back to Quiz** — the page that students see.
+- **📁 File Manager** — results, logs, quiz files and configuration.
+- **📊 Live Stats** — live statistics.
+- **✍️ Перевірка відповідей** (Answer review) — the review page for answers that the teacher checks by hand.
+
+Below them you see the version of WebQuiz and a link to this documentation in Ukrainian (a PDF file).
+
+At the bottom of the file manager: **← Back to Admin Panel**, **🏠 Quiz Home** (the page that students see) and **📊 Live Stats**. Live statistics and the review page have no such links: use the **Back** button of the browser.
 
 ---
 
 ### Version Check
 
 The admin panel checks if a newer WebQuiz version was published on the [GitHub releases page](https://github.com/oduvan/webquiz-go/releases). It also checks if the program file was replaced while the server is running.
-If you replace the program file with a new one, a notification will appear at the bottom of the panel:
+A notification appears at the bottom of the panel:
 
-- **"New version installed (vX.Y)" + "Restart Required"** — means a new version has been installed, but the server is still running the old version.
+- **"Update available"** — a newer version is published. Click it to open the download page. How to update is described in [First Run](020_first.md#updating-to-a-new-version).
+- **"New version installed (vX.Y), restart required"** — the program file is already replaced, but the server is still running the old version. Start WebQuiz again to use the new one.
 
-To apply the update, you need to restart the WebQuiz server.
+The check for a newer version is made by your browser, so the device where you open the admin panel needs internet. Without internet, everything else works as usual.
 
 ---
 

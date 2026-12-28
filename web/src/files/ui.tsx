@@ -18,6 +18,37 @@ export const primaryButton = buttonBase + 'bg-blue-600 hover:bg-blue-700';
 export const grayButton = buttonBase + 'bg-gray-500 hover:bg-gray-600';
 export const inputClass = 'rounded border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-[var(--fg)]';
 
+export const linkButton =
+  'cursor-pointer border-0 bg-transparent p-0 text-blue-700 underline hover:no-underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400';
+
+// Switches between two views of the same file, for example the form and the text.
+export function ViewToggle<View extends string>(props: {
+  className: string;
+  view: View;
+  views: [View, string][];
+  onChange: (view: View) => void;
+}) {
+  return (
+    <div className={props.className + ' mb-3 flex'}>
+      {props.views.map(([id, label], index) => (
+        <button
+          key={id}
+          type="button"
+          data-view={id}
+          className={
+            'cursor-pointer border border-[var(--border)] px-4 py-1.5 ' +
+            (props.view === id ? 'bg-blue-600 text-white' : 'bg-[var(--card)] text-[var(--fg)]') +
+            (index === 0 ? ' rounded-l' : ' rounded-r')
+          }
+          onClick={() => props.onChange(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // A pop-up with a title and a close button. Clicking the dark area closes it.
 export function ModalShell(props: { id: string; title: string; titleId: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   return (

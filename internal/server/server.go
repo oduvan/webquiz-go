@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"github.com/oduvan/webquiz-go/internal/netinfo"
 	"io/fs"
@@ -83,6 +84,12 @@ type Options struct {
 	// Pages are the built web pages (web/dist). Nil means the pages built
 	// into the program (package web).
 	Pages fs.FS
+	// WiFiConfig is the path of wifi.conf, the Wi-Fi settings of a Raspberry
+	// Pi with the ready-made image. The program takes it from the environment
+	// variable WEBQUIZ_WIFI_CONF, which the image sets. The saved networks
+	// are in the folder "wifi" next to it. Empty means this computer has no
+	// such file, and the file manager has no Wi-Fi tab.
+	WiFiConfig string
 	// NetworkInterfaces finds the addresses shown as "URL for other
 	// devices" on the admin page (get_network_interfaces). Nil means the
 	// machine's own addresses (netinfo.Interfaces); tests give fixed ones.
@@ -137,7 +144,9 @@ type Server struct {
 	csvDir        string // paths.csv_dir
 	staticDir     string // paths.static_dir
 	logFile       string // log_file: logs_dir/NNNN.log
+	wifiConfig    string // Options.WiFiConfig: the path of wifi.conf, "" without Wi-Fi settings
 	masterKey     string // master_key: a change in the config needs a restart
+	pictureSecret []byte // the ids and keys of the quiz pictures come from it (pictures.go)
 	executable    string // the program file, for the version check
 	handler       http.Handler
 
@@ -182,6 +191,10 @@ type Server struct {
 	// mergeHook, when set, replaces config.MergeYAML in a config form save,
 	// so a test can give the save a merge that went wrong. For tests.
 	mergeHook func(original []byte, partial map[string]any) ([]byte, error)
+
+	// wifiMu lets one request work with the Wi-Fi files at a time. It is never held
+	// together with another lock.
+	wifiMu sync.Mutex
 
 	mu sync.Mutex
 
@@ -262,8 +275,10 @@ func New(cfg *config.Config, opts Options) (*Server, error) {
 		logsDir:       own.Paths.LogsDir,
 		csvDir:        own.Paths.CSVDir,
 		staticDir:     own.Paths.StaticDir,
+		wifiConfig:    opts.WiFiConfig,
 		cfg:           own,
 		masterKey:     own.Admin.MasterKey,
+		pictureSecret: make([]byte, 32),
 		translations:  i18n.Get(own.Language),
 		adminSessions: map[string]time.Time{},
 		quiz:          emptyQuiz(),
@@ -272,6 +287,7 @@ func New(cfg *config.Config, opts Options) (*Server, error) {
 
 		answersBeingChecked: map[string]int{},
 	}
+	_, _ = rand.Read(s.pictureSecret) // never fails
 	s.executable = opts.Executable
 	if s.executable == "" {
 		s.executable, _ = os.Executable()

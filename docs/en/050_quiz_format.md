@@ -32,9 +32,9 @@ questions:
 
 ### Main Test Parameters
 
-#### `title` (required)
+#### `title` (optional)
 
-The test title displayed in the web interface and admin panel.
+The test title displayed in the web interface and admin panel. Without it, students see "Система Тестування" (Testing System).
 
 ```
 title: "Math Test"
@@ -159,6 +159,8 @@ questions:
 ```
 
 With `per_question: 0`, questions have no limit, except the ones that set their own `time_limit`.
+
+The time of a question starts when the question opens on the student's screen. If the network is slow and the pictures of the question are still downloading, the question opens after they are here (see "Saving Images" below).
 
 **Mode 2: whole quiz.** One limit for the whole quiz. Question `time_limit` values are ignored:
 
@@ -682,6 +684,12 @@ Indexes in `correct_answer` always start from **0**.
 
 All images should be stored in the **`quizzes/imgs/`** folder.
 Image paths in the test file are specified as `/imgs/filename.png`.
+
+The student's device starts to download all pictures of the quiz as soon as the student opens the page, while they are still filling in the form. So during the quiz the pictures show at once. Nobody can look at them early: they come encrypted, and the key comes only together with the question.
+
+If the network is weak and a picture is not there yet, the question waits for it. The student sees "Loading the pictures... 45%", and **the time of this question has not started yet**. After 15 seconds a button appears that opens the question without waiting. There is one exception: when the quiz has one time limit for the whole quiz, that time goes on. Then the question opens at once, and the picture appears in it when it comes.
+
+Smaller files are still better. A photo from a phone can take 4 MB, and 20 such photos for 30 students are a lot of work for one Wi-Fi access point. Up to about 500 KB for a picture is a good size.
 
 Supported formats:
 - PNG (.png)

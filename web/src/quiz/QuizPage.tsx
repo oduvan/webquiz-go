@@ -3,6 +3,7 @@ import type { QuizBoot } from '../shared/boot';
 import { plain } from '../shared/text';
 import { Button, ConnectionBanner } from '../shared/ui';
 import type { QuizController } from './controller';
+import { fillText } from './format';
 import { QuestionCard } from './QuestionCard';
 import { Results } from './Results';
 import { SelectionRequired } from './SelectionRequired';
@@ -137,6 +138,30 @@ function WaitingFields({ state, controller }: { state: ViewState; controller: Qu
   );
 }
 
+// The next question is on its way: on a slow network the student sees this and not an empty screen.
+function Opening({ opening, controller }: { opening: NonNullable<ViewState['test']['opening']>; controller: QuizController }) {
+  const T = controller.T;
+  return (
+    <div id="question-opening" className="px-3 py-10 text-center md:px-0" role="status">
+      {opening.picturesPercent === null ? (
+        <p className="text-lg font-semibold">{T.loading_question}</p>
+      ) : (
+        <>
+          <p className="text-lg font-semibold">{fillText(T.loading_pictures, { percent: opening.picturesPercent })}</p>
+          <p className="muted mt-2">{T.time_not_started}</p>
+        </>
+      )}
+      {opening.canSkip ? (
+        <div className="mt-4">
+          <Button id="open-without-pictures-btn" onClick={controller.openWithoutPictures}>
+            {T.open_without_pictures}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function TestSection({ state, controller }: { state: ViewState; controller: QuizController }) {
   const T = controller.T;
   const test = state.test;
@@ -154,7 +179,8 @@ function TestSection({ state, controller }: { state: ViewState; controller: Quiz
         <span id="progress-text">{test.progress.text}</span>
       </div>
       <Message id="test-error" message={test.error ? { text: test.error, success: false } : null} />
-      <div id="current-question-container" className={test.containerHidden ? 'hidden' : ''} onCopy={blockCopy}>
+      {test.opening ? <Opening opening={test.opening} controller={controller} /> : null}
+      <div id="current-question-container" className={hiddenUnless(!test.containerHidden && !test.opening)} onCopy={blockCopy}>
         {test.question ? <QuestionCard key={test.question.key} view={test.question} controller={controller} /> : null}
       </div>
       {/* Outside #current-question-container: the explanation itself may be copied */}
@@ -198,7 +224,7 @@ function TestSection({ state, controller }: { state: ViewState; controller: Quiz
 
 export function QuizPage({ boot, controller }: { boot: QuizBoot; controller: QuizController | null }) {
   if (boot.state === 'quiz_selection_required' || !controller) {
-    return <SelectionRequired boot={boot} />;
+    return <SelectionRequired />;
   }
   return <RunningQuiz controller={controller} />;
 }
@@ -234,6 +260,7 @@ function RunningQuiz({ controller }: { controller: QuizController }) {
                 T={T}
                 showFinalList={boot.show_final_list}
                 showRightAnswer={boot.show_right_answer}
+                pictureAddress={controller.pictureAddress}
               />
             ) : null}
           </div>

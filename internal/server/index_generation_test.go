@@ -12,7 +12,9 @@ import (
 
 // The Python tests read `let questions = [...]`, `<h1>` and the footer in
 // static_dir/index.html. The Go page is a React page: static_dir/index.html
-// has the escaped <title> and the boot JSON (<script id="webquiz-boot">).
+// has the escaped <title> and the boot JSON (<script id="webquiz-boot">), and
+// the questions come from the server one by one (studentQuestions), because
+// everybody can read the page before the registration.
 // These ports read the same facts from there; the <h1> and the footer are
 // drawn by the page from boot.title and boot.version.
 
@@ -22,15 +24,6 @@ func paOneQuiz(name string, quiz map[string]any) testutil.Options {
 
 func paSimpleQuestion(text string, options []any, correct int) map[string]any {
 	return map[string]any{"question": text, "options": options, "correct_answer": correct}
-}
-
-func paBootQuestions(t *testing.T, html string) []any {
-	t.Helper()
-	questions, ok := pageBoot(t, html)["questions"].([]any)
-	if !ok {
-		t.Fatalf("boot has no questions list")
-	}
-	return questions
 }
 
 // py: tests/test_index_generation.py::test_questions_data_embedded_correctly
@@ -43,7 +36,7 @@ func TestQuestionsDataEmbeddedCorrectly(t *testing.T) {
 			map[string]any{"question": "What color is the sky?", "options": []any{"Red", "Blue", "Green"}, "correct_answer": 1, "image": "/imgs/sky.png"},
 		},
 	}))
-	questions := paBootQuestions(t, readIndex(t, ts))
+	questions := studentQuestions(t, ts)
 	if len(questions) != 2 {
 		t.Fatalf("should embed both questions, got %d", len(questions))
 	}
@@ -107,7 +100,7 @@ func TestCorrectAnswersExcludedFromClientData(t *testing.T) {
 		},
 	}))
 	html := readIndex(t, ts)
-	for _, q := range paBootQuestions(t, html) {
+	for _, q := range studentQuestions(t, ts) {
 		if _, has := q.(map[string]any)["correct_answer"]; has {
 			t.Errorf("question %v should not contain correct_answer", q)
 		}
@@ -131,7 +124,7 @@ func TestOptionalFieldsIncluded(t *testing.T) {
 			map[string]any{"image": "/imgs/question1.png", "options": []any{"/imgs/a.png", "/imgs/b.png", "/imgs/c.png"}, "correct_answer": 1},
 		},
 	}))
-	questions := paBootQuestions(t, readIndex(t, ts))
+	questions := studentQuestions(t, ts)
 	if len(questions) != 4 {
 		t.Fatalf("got %d questions", len(questions))
 	}
@@ -173,7 +166,7 @@ func TestTemplatePlaceholderReplacement(t *testing.T) {
 	}
 	boot := pageBoot(t, html)
 	version, _ := boot["version"].(string)
-	if !strings.Contains(html, "Placeholder Test Quiz") || len(paBootQuestions(t, html)) != 1 || version == "" {
+	if !strings.Contains(html, "Placeholder Test Quiz") || len(studentQuestions(t, ts)) != 1 || version == "" {
 		t.Errorf("the data is missing:\n%s", html)
 	}
 }
@@ -216,7 +209,7 @@ func TestRegenerationOnQuizSwitch(t *testing.T) {
 		"quiz2.yaml":   map[string]any{"title": "Second Quiz", "questions": []any{paSimpleQuestion("Question 2?", []any{"X", "Y", "Z"}, 1)}},
 	}})
 	initial := readIndex(t, ts)
-	if !strings.Contains(initial, "First Quiz") || !strings.Contains(initial, "Question 1?") {
+	if !strings.Contains(initial, "First Quiz") || jsonText(studentQuestions(t, ts)[0].(map[string]any)["question"]) != `"Question 1?"` {
 		t.Fatalf("initial page:\n%s", initial)
 	}
 	res := ts.PostJSON(t, "/api/admin/switch-quiz", map[string]any{"quiz_filename": "quiz2.yaml"}, testutil.WithCookies(ts.AdminCookies(t, "test123")...))
@@ -224,12 +217,11 @@ func TestRegenerationOnQuizSwitch(t *testing.T) {
 		t.Fatalf("switch: %d %s", res.Status, res.Body)
 	}
 	updated := readIndex(t, ts)
-	if !strings.Contains(updated, "Second Quiz") || !strings.Contains(updated, "Question 2?") ||
-		strings.Contains(updated, "First Quiz") || strings.Contains(updated, "Question 1?") {
+	if !strings.Contains(updated, "Second Quiz") || strings.Contains(updated, "First Quiz") {
 		t.Errorf("updated page:\n%s", updated)
 	}
-	questions := paBootQuestions(t, updated)
-	if len(questions) != 1 || jsonText(questions[0].(map[string]any)["options"]) != `["X","Y","Z"]` {
+	questions := studentQuestions(t, ts)
+	if len(questions) != 1 || questions[0].(map[string]any)["question"] != "Question 2?" || jsonText(questions[0].(map[string]any)["options"]) != `["X","Y","Z"]` {
 		t.Errorf("questions: %v", questions)
 	}
 }
@@ -245,7 +237,7 @@ func TestMultipleQuizDataFormats(t *testing.T) {
 			map[string]any{"question": "Mixed question with image?", "image": "/imgs/mixed.jpg", "options": []any{"/imgs/opt1.png", "/imgs/opt2.png"}, "correct_answer": 1},
 		},
 	}))
-	questions := paBootQuestions(t, readIndex(t, ts))
+	questions := studentQuestions(t, ts)
 	if len(questions) != 3 {
 		t.Fatalf("got %d questions", len(questions))
 	}
@@ -275,7 +267,7 @@ func TestEmptyQuizHandling(t *testing.T) {
 	if !strings.Contains(html, "<title>Empty Quiz</title>") {
 		t.Errorf("no title:\n%s", html)
 	}
-	if got := paBootQuestions(t, html); len(got) != 0 {
+	if got := studentQuestions(t, ts); len(got) != 0 {
 		t.Errorf("questions should be empty: %v", got)
 	}
 }
@@ -296,7 +288,7 @@ func TestSpecialCharactersInQuizData(t *testing.T) {
 	if boot["title"] != `Quiz "with" special & characters` {
 		t.Errorf("boot title: %v", boot["title"])
 	}
-	q := paBootQuestions(t, html)[0].(map[string]any)
+	q := studentQuestions(t, ts)[0].(map[string]any)
 	if q["question"] != `What about "quotes" & <tags>?` {
 		t.Errorf("question: %v", q["question"])
 	}
@@ -388,7 +380,7 @@ func TestScriptEndTagInQuestionDoesNotBreakPage(t *testing.T) {
 	if strings.Contains(html, "</script><b>") {
 		t.Error("the raw text is in the page: it would close the script")
 	}
-	q := paBootQuestions(t, html)[0].(map[string]any)
+	q := studentQuestions(t, ts)[0].(map[string]any)
 	if q["question"] != text || q["options"].([]any)[0] != "</script>" {
 		t.Errorf("question: %v", q)
 	}
@@ -423,9 +415,13 @@ func TestTagsInQuizTitlesAreEscapedOnSelectionPage(t *testing.T) {
 	if strings.Contains(html, "<one>") {
 		t.Errorf("raw title in the page:\n%s", html)
 	}
-	boot := pageBoot(t, html)
-	if boot["state"] != "quiz_selection_required" ||
-		!strings.Contains(jsonText(boot["quizzes"]), `{"filename":"first.yaml","title":"First \u003cone\u003e"}`) {
+	if boot := pageBoot(t, html); boot["state"] != "quiz_selection_required" {
 		t.Errorf("boot: %s", jsonText(boot))
+	}
+	// Python showed the escaped title on this page. Everybody sees the page, so
+	// the titles are only in the admin's list now; React escapes them there.
+	quizzes := ts.AdminClient(t, "test123").GetJSON(t, "/api/admin/list-quizzes").JSON(t)["quizzes"]
+	if !strings.Contains(jsonText(quizzes), `{"filename":"first.yaml","title":"First \u003cone\u003e"}`) {
+		t.Errorf("quizzes of the admin panel: %s", jsonText(quizzes))
 	}
 }

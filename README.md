@@ -12,11 +12,13 @@ This is version 2.0, written in Go. It is one program file with no other parts t
 - Pictures, files for download, explanations in Markdown, points (also decimals), and time limits.
 - Random question order for each student.
 - Optional approval of each student by the teacher.
-- Live statistics page that shows how every student is doing.
+- Live statistics page that shows how every student is doing. It asks for the master key, like the other pages for the teacher.
 - Results are saved as CSV files. You can open them in Excel or Google Sheets.
 - Quiz page in Ukrainian or English.
 - Small downloads: the scripts and styles of the pages are sent gzip-compressed, about 70% smaller. This helps on slow Wi-Fi, for example with a Raspberry Pi.
+- Made for weak networks: all pictures of the quiz download while the students fill in the form, but nobody can look at them before their question opens. If a picture is still on its way, the time of the question waits for it. A broken download goes on from the place where it stopped, and an answer is sent again until it gets through.
 - Optional SSH tunnel to reach the quiz from outside the local network, and sending files to another WebQuiz server.
+- On a Raspberry Pi with the [ready-made image](https://github.com/oduvan/webquiz-ansible): a **📶 Wi-Fi** tab in the file manager. It has the list of saved networks and changes the Wi-Fi network, the address and the hotspot of the device, in a form or as text, so you do not need to take the SD card out. The new settings work after the next restart of the device.
 
 ## Download and run
 
@@ -69,7 +71,7 @@ npm --prefix harness ci && npm --prefix harness test   # unit tests of the class
 
 Go tests start servers in the same process on a free port. Playwright tests start the built program on a free port in a new temporary folder. No test uses a fixed port.
 
-To retake the screenshots of the docs: `make build`, then `npm --prefix scripts ci` and `npm --prefix scripts run screenshots`. To retake only some of them, name the groups: `npm --prefix scripts run screenshots -- review` (groups: `fresh`, `classroom`, `review`).
+To retake the screenshots of the docs: `make build`, then `npm --prefix scripts ci` and `npm --prefix scripts run screenshots`. To retake only some of them, name the groups: `npm --prefix scripts run screenshots -- review` (groups: `fresh`, `classroom`, `review`, `wifi`).
 
 ## Project layout
 
@@ -86,6 +88,7 @@ To retake the screenshots of the docs: `make build`, then `npm --prefix scripts 
 | `internal/timelimits/`, `internal/explanations/` | Time limits, Markdown explanations |
 | `internal/review/` | The queue of answers that wait for the teacher's check, and how they are handed to review pages |
 | `internal/tunnel/`, `internal/transfer/` | SSH tunnel and file transfer between servers |
+| `internal/wifi/` | The Wi-Fi files of the Raspberry Pi image, `wifi.conf` and the saved networks: reading and safe writing |
 | `internal/netinfo/`, `internal/version/` | Network addresses, version and repository address |
 | `internal/testutil/` | Helpers that start servers for tests |
 | `web/` | React and Tailwind pages (quiz, admin, files, live stats, CSV table, answer review) |

@@ -15,6 +15,7 @@ export const T = {
   loginFailed: 'Автентифікація невдала',
   connectionError: (message: string) => "Помилка з'єднання: " + message,
   sessionRestored: 'Сесію відновлено',
+  sessionEnded: 'Сесія завершилася. Введіть ключ ще раз',
   trustedIPLogin: 'Авто-автентифікація з довіреного IP',
 
   // ---- Quiz list ----

@@ -13,6 +13,8 @@ export interface PictureSpec {
   /** Red, green, blue (0-255). */
   color: [number, number, number];
   size?: number;
+  /** Grain like in a photo, so the file is big: about size * size bytes. */
+  grain?: boolean;
 }
 
 const CRC_TABLE = (() => {
@@ -68,13 +70,20 @@ export function makePicture(spec: PictureSpec): Buffer {
   const size = spec.size ?? 96;
   const [r, g, b] = spec.color;
   const rows: Buffer[] = [];
+  let seed = size;
+  // The same picture every time: a small random number generator instead of Math.random
+  const grain = () => {
+    if (!spec.grain) return 0;
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 20) & 7;
+  };
   for (let y = 0; y < size; y++) {
     const row = Buffer.alloc(1 + size * 3); // filter byte 0, then RGB
     for (let x = 0; x < size; x++) {
       const on = inside(spec.shape, x, y, size);
-      row[1 + x * 3] = on ? r : 245;
-      row[2 + x * 3] = on ? g : 245;
-      row[3 + x * 3] = on ? b : 240;
+      row[1 + x * 3] = (on ? r : 245) + grain();
+      row[2 + x * 3] = (on ? g : 245) + grain();
+      row[3 + x * 3] = (on ? b : 240) + grain();
     }
     rows.push(row);
   }

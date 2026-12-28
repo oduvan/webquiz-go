@@ -18,11 +18,13 @@ type socket struct {
 	conn *websocket.Conn
 }
 
+// openSocket opens a WebSocket with an admin session. In Python the live stats
+// and admin sockets needed none.
 func openSocket(t *testing.T, ts *testutil.TestServer, path string) *socket {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+path, nil)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+path, &websocket.DialOptions{HTTPHeader: sessionHeader(t, ts)})
 	if err != nil {
 		t.Fatalf("dial %s: %v", path, err)
 	}

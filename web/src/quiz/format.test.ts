@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ClientQuestion, Translations } from '../shared/boot';
+import type { Translations } from '../shared/boot';
 import {
   answerParts,
-  applyQuestionOrder,
   fileName,
   fillText,
   formatTimer,
@@ -13,14 +12,9 @@ import {
   pointsBadgeText,
   progressPercent,
   questionDisplay,
-  quizImageUrls,
 } from './format';
 
 const T = { points_2_4: 'бали', points_other: 'балів', no_question_content: 'No content' } as Translations;
-
-function choice(id: number, options: unknown[], extra: Partial<ClientQuestion> = {}): ClientQuestion {
-  return { id, points: 1, time_limit: 0, options, is_multiple_choice: false, ...extra } as ClientQuestion;
-}
 
 describe('paths', () => {
   it('makes quiz paths relative, for the tunnel prefix', () => {
@@ -96,28 +90,6 @@ describe('questionDisplay', () => {
   it('falls back to the raw value or a text when nothing can be shown', () => {
     expect(questionDisplay('', 'imgs/q.png', null, T).fallback).toBe('imgs/q.png');
     expect(questionDisplay('', null, null, T).fallback).toBe('No content');
-  });
-});
-
-describe('applyQuestionOrder', () => {
-  const questions = [choice(1, ['A']), choice(2, ['B']), choice(3, ['C'])];
-  it('puts the questions in the given order', () => {
-    expect(applyQuestionOrder(questions, [3, 1, 2]).map((q) => q.id)).toEqual([3, 1, 2]);
-  });
-  it('keeps the order when the given one does not match', () => {
-    expect(applyQuestionOrder(questions, [3, 1]).map((q) => q.id)).toEqual([1, 2, 3]);
-    expect(applyQuestionOrder(questions, null).map((q) => q.id)).toEqual([1, 2, 3]);
-  });
-});
-
-describe('quizImageUrls', () => {
-  it('lists question images and image options once', () => {
-    const questions = [
-      choice(1, ['A'], { image: '/imgs/q.png' }),
-      choice(2, ['/imgs/a.png', '/imgs/q.png', 'text']),
-      { id: 3, points: 1, time_limit: 0, type: 'text', default_value: '/imgs/not-an-image' } as ClientQuestion,
-    ];
-    expect(quizImageUrls(questions)).toEqual(['imgs/q.png', 'imgs/a.png']);
   });
 });
 

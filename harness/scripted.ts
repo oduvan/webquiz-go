@@ -105,6 +105,25 @@ async function until(start: number, seconds: number): Promise<void> {
   if (delay > 0) await sleep(delay);
 }
 
+/**
+ * Wait until every picture of the question is on the screen. Returns false when the
+ * question's time ran out (or the question went away) before that.
+ */
+async function lookAtPictures(classroom: Classroom, name: string, question: string, deadline: number): Promise<boolean> {
+  while (clock() < deadline) {
+    const state = await classroom.state(name);
+    if (state.question !== question || state.time_up || state.results) return false;
+    const here = await classroom.evaluate<boolean>(
+      name,
+      `() => !document.querySelector('#current-question-container .picture-loading') &&
+        [...document.querySelectorAll('#current-question-container img')].every((img) => img.complete && img.naturalWidth > 0)`,
+    );
+    if (here) return true;
+    await sleep(POLL);
+  }
+  return false;
+}
+
 /** Run one plan action. Returns false when the student stops (left the quiz). */
 async function handleQuestion(
   classroom: Classroom,
@@ -114,10 +133,13 @@ async function handleQuestion(
   answers: AnswerKey,
   shownAt: number,
   quizStart: number,
+  question: string,
 ): Promise<boolean> {
   switch (action[0]) {
     case 'answer':
       await until(shownAt, action[2]);
+      // The time ran out meanwhile: the answer must not go to the next question
+      if ((await classroom.state(name)).question !== question) break;
       await giveAnswer(classroom, name, action[1], number, answers);
       break;
     case 'text':
@@ -216,11 +238,12 @@ export async function scriptedStudent(
     if (question && !seen.has(question) && !state.time_up) {
       seen.add(question);
       number += 1;
+      if (plan.looks && !(await lookAtPictures(classroom, name, question, deadline))) continue;
       const shownAt = clock();
       quizStart = quizStart ?? shownAt;
       const action: Action = plan.actions[number] ?? ['answer', null, 3];
       const questionId = questionIds[question] ?? number;
-      if (!(await handleQuestion(classroom, name, action, questionId, answers, shownAt, quizStart))) return;
+      if (!(await handleQuestion(classroom, name, action, questionId, answers, shownAt, quizStart, question))) return;
       continue;
     }
     if (state.can_continue) {

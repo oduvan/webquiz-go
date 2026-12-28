@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AdminSession } from '../shared/session';
 import { LiveStatsClient, type SocketLike } from './client';
 
 class FakeSocket implements SocketLike {
@@ -26,13 +27,23 @@ class FakeSocket implements SocketLike {
 
 let sockets: FakeSocket[] = [];
 
+function openFakeSocket() {
+  const socket = new FakeSocket();
+  sockets.push(socket);
+  return socket;
+}
+
+// A client on a trusted address: it connects at once.
 function startClient() {
-  const client = new LiveStatsClient('ws://test/ws/live-stats', () => {
-    const socket = new FakeSocket();
-    sockets.push(socket);
-    return socket;
-  });
-  client.start();
+  const client = new LiveStatsClient('ws://test/ws/live-stats', true, openFakeSocket);
+  void client.start();
+  return client;
+}
+
+// A client on another device; `session` is what the server says about its session.
+async function startOnAnotherDevice(session: { is: AdminSession }) {
+  const client = new LiveStatsClient('ws://test/ws/live-stats', false, openFakeSocket, async () => session.is);
+  await client.start();
   return client;
 }
 
@@ -43,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const questions = [
@@ -163,5 +175,68 @@ describe('LiveStatsClient', () => {
     const client = startClient();
     client.setFilter('completed');
     expect(client.getSnapshot().filter).toBe('completed');
+  });
+});
+
+describe('LiveStatsClient login', () => {
+  it('asks for the key first and connects after the right one', async () => {
+    const client = await startOnAnotherDevice({ is: 'none' });
+    expect(client.getSnapshot().phase).toBe('login');
+    expect(sockets).toHaveLength(0);
+
+    const fetch = vi.fn(async (_url: string, init: RequestInit) =>
+      JSON.parse(String(init.body)).master_key === 'right'
+        ? new Response('{"authenticated": true}', { status: 200 })
+        : new Response('{"error": "Wrong key"}', { status: 401 }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await client.login('wrong');
+    expect(client.getSnapshot()).toMatchObject({ phase: 'login', loginError: 'Wrong key' });
+    expect(sockets).toHaveLength(0);
+
+    await client.login('right');
+    expect(fetch.mock.calls[1][0]).toBe('/api/admin/auth');
+    expect(client.getSnapshot()).toMatchObject({ phase: 'stats', loginError: '' });
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('says when the login cannot reach the server', async () => {
+    const client = await startOnAnotherDevice({ is: 'none' });
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await client.login('right');
+    expect(client.getSnapshot()).toMatchObject({ phase: 'login', loginError: '🔴 Connection error' });
+  });
+
+  it('a session from another admin page is enough', async () => {
+    const client = await startOnAnotherDevice({ is: 'valid' });
+    expect(client.getSnapshot().phase).toBe('stats');
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('asks for the key again when the server forgot the session', async () => {
+    const session: { is: AdminSession } = { is: 'valid' };
+    const client = await startOnAnotherDevice(session);
+    sockets[0].open();
+    session.is = 'none'; // the server started again
+    sockets[0].close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sockets).toHaveLength(2);
+    sockets[1].close(); // refused
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(client.getSnapshot().phase).toBe('login');
+    expect(client.getSnapshot().status.visible).toBe(false);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it('goes on trying while the server is away', async () => {
+    const session: { is: AdminSession } = { is: 'valid' };
+    const client = await startOnAnotherDevice(session);
+    session.is = 'unknown';
+    sockets[0].close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(client.getSnapshot().phase).toBe('stats');
+    expect(sockets).toHaveLength(2);
   });
 });

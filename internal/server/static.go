@@ -7,11 +7,9 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,22 +44,23 @@ func setETag(w http.ResponseWriter, info os.FileInfo) {
 // static_dir)): files of static_dir; a folder is 403, as aiohttp did
 // without show_index.
 func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) error {
-	s.serveFolder(w, r, s.staticDir, strings.TrimPrefix(r.URL.Path, "/"), "")
+	s.serveFolder(w, r, s.staticDir, strings.TrimPrefix(r.URL.Path, "/"))
 	return nil
 }
 
-// serveImages is the /imgs/ route (add_static("/imgs/", quizzes/imgs,
-// show_index=True)): image files, and a listing for folders.
+// serveImages is the /imgs/ route: the image files of quizzes/imgs. Python also
+// listed the folder (show_index=True), which showed every student the pictures
+// of all quizzes; the admin panel has its own list (/api/admin/list-images).
 func (s *Server) serveImages(w http.ResponseWriter, r *http.Request) error {
 	name := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/imgs"), "/")
-	s.serveFolder(w, r, filepath.Join(s.quizzesDir, "imgs"), name, "/imgs")
+	s.serveFolder(w, r, filepath.Join(s.quizzesDir, "imgs"), name)
 	return nil
 }
 
 // serveFolder serves the file name (a slash-separated path) from dir. Names
-// that leave dir, also through a symbolic link, are not found. listPrefix is
-// the URL prefix for folder listings; "" means folders are forbidden.
-func (s *Server) serveFolder(w http.ResponseWriter, r *http.Request, dir, name, listPrefix string) {
+// that leave dir, also through a symbolic link, are not found. A folder is
+// forbidden.
+func (s *Server) serveFolder(w http.ResponseWriter, r *http.Request, dir, name string) {
 	name = strings.TrimSuffix(name, "/")
 	if name == "" {
 		name = "."
@@ -88,44 +87,11 @@ func (s *Server) serveFolder(w http.ResponseWriter, r *http.Request, dir, name, 
 		return
 	}
 	if info.IsDir() {
-		if listPrefix == "" {
-			writeText(w, http.StatusForbidden, "403: Forbidden")
-			return
-		}
-		entries, err := file.ReadDir(-1)
-		if err != nil {
-			writeText(w, http.StatusForbidden, "403: Forbidden")
-			return
-		}
-		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-		writeHTML(w, http.StatusOK, []byte(directoryListing(listPrefix, name, entries)))
+		writeText(w, http.StatusForbidden, "403: Forbidden")
 		return
 	}
 	setETag(w, info)
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
-}
-
-// directoryListing is aiohttp's _directory_as_html: "Index of /<folder>" and
-// a link for every entry, folders with a "/" after the name.
-func directoryListing(prefix, folder string, entries []os.DirEntry) string {
-	indexOf := "Index of /" + escapeHTMLAttr(folder)
-	var items []string
-	for _, entry := range entries { // sorted by name, as Python's sorted() did
-		relative := entry.Name()
-		if folder != "." {
-			relative = folder + "/" + relative
-		}
-		link := (&url.URL{Path: prefix + "/" + relative}).EscapedPath()
-		label := entry.Name()
-		if entry.IsDir() {
-			label += "/"
-		}
-		items = append(items, fmt.Sprintf(`<li><a href="%s">%s</a></li>`, link, escapeHTMLAttr(label)))
-	}
-	ul := "<ul>\n" + strings.Join(items, "\n") + "\n</ul>"
-	body := "<body>\n<h1>" + indexOf + "</h1>\n" + ul + "\n</body>"
-	head := "<head>\n<title>" + indexOf + "</title>\n</head>"
-	return "<html>\n" + head + "\n" + body + "\n</html>"
 }
 
 // serveAssets serves the files of the web build at /assets/ (the quiz page

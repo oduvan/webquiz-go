@@ -3,6 +3,7 @@
 // Python browser tests (Python tested the socket messages only); they check that the
 // page uses those messages like the old page did.
 import type { APIRequestContext } from '@playwright/test';
+import { openLiveStats } from '../../fixtures/helpers';
 import { expect, test } from '../../fixtures/quiz';
 
 const QUIZZES = {
@@ -41,7 +42,7 @@ async function switchQuiz(request: APIRequestContext, url: string, filename: str
 test('students, answers and groups update without a reload', async ({ page, request, launch }) => {
   const server = await launch({ quizzes: QUIZZES });
   await switchQuiz(request, server.url, 'a.yaml');
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await expect(page.locator('#noDataMessage')).toHaveText('Waiting for users to join the quiz...');
   await expect(page.locator('#countAll')).toHaveText('0');
 
@@ -90,7 +91,7 @@ test('a quiz switch empties the table and shows the new questions', async ({ pag
   const server = await launch({ quizzes: QUIZZES });
   await switchQuiz(request, server.url, 'a.yaml');
   await register(request, server.url, 'Anna');
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await expect(page.locator('.username-text')).toHaveText('Anna');
 
   await switchQuiz(request, server.url, 'b.yaml');
@@ -104,7 +105,7 @@ test('a quiz switch empties the table and shows the new questions', async ({ pag
 
 test('the page says when the connection to the server is lost', async ({ page, launch }) => {
   const server = await launch({ quizzes: QUIZZES });
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await expect(page.locator('#noDataMessage')).toBeVisible();
   await expect(page.locator('#connectionStatus')).toBeHidden();
 

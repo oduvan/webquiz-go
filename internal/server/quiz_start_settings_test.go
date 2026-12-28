@@ -127,9 +127,7 @@ func TestTimeLimitNullTurnsTheLimitOff(t *testing.T) {
 		t.Fatalf("%d %s", res.Status, res.Body)
 	}
 	userID := ts.RegisterStudent(t, "S")
-	if reply := questionStartReply(t, ts, userID, 1); !reflect.DeepEqual(reply, map[string]any{"status": "success"}) {
-		t.Errorf("question-start: %v", reply)
-	}
+	onlySuccess(t, questionStartReply(t, ts, userID, 1))
 }
 
 // py: tests/test_quiz_start_settings.py::test_restart_of_the_same_quiz_keeps_the_start_settings

@@ -80,7 +80,7 @@ func liveStatsState(t *testing.T, ts *testutil.TestServer) map[string]any {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+"/ws/live-stats", nil)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+"/ws/live-stats", &websocket.DialOptions{HTTPHeader: sessionHeader(t, ts)})
 	if err != nil {
 		t.Fatalf("dial the live stats socket: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestConcurrentRegisterSameToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	userID, _ := first["user_id"].(string)
-	if len(userID) != 6 || first["username"] != "Ann" {
+	if len(userID) != 11 || first["username"] != "Ann" {
 		t.Fatalf("registration reply: %v", first)
 	}
 	if users := liveStatsState(t, ts)["users"].(map[string]any); len(users) != 1 || users[userID] != "Ann" {

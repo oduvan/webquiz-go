@@ -35,6 +35,7 @@ WebQuiz 2.0 is the Go rewrite of the Python/aiohttp WebQuiz 1.19 (<https://githu
 - `internal/explanations/` - question explanations: Markdown -> safe HTML (goldmark)
 - `internal/review/` - the queue of answers that wait for the teacher's check (`manual_check`) and how they are handed to review pages (port of `manual_review.py`)
 - `internal/tunnel/` - SSH tunnel manager; `internal/transfer/` - file transfer between servers
+- `internal/wifi/` - reads and writes `wifi.conf` and the saved networks (`wifi/*.conf` next to it) of the Raspberry Pi image (`webquiz-ansible`)
 - `internal/netinfo/`, `internal/version/` - network addresses; version and repository address (`RepoURL`, `PagesURL` live only here)
 - `internal/testutil/` - `StartServer` (in-process server on a free port, temp folders), `BuildBinary`, `BuildDesktopBinary`
 - `web/` - six pages: `index.html` (quiz), `admin.html`, `files.html`, `live-stats.html`, `csv-table.html`, `review.html`; sources in `web/src/{quiz,admin,files,livestats,csvtable,review,shared}`; `web/build/gzip.ts` is the Vite plugin that writes the gzip copies
@@ -50,20 +51,21 @@ WebQuiz 2.0 is the Go rewrite of the Python/aiohttp WebQuiz 1.19 (<https://githu
 
 ## API Endpoints
 
-Same paths, methods, JSON fields, status codes and error texts as 1.19.
+Same paths, methods, JSON fields, status codes and error texts as 1.19, except where 1.19 gave private data without the master key (see "Private data" in Features).
 
 **Public:**
-- `POST /api/register` (optional `registration_token`: a repeat with the same token returns the existing user), `PUT /api/update-registration`, `POST /api/submit-answer` (repeat with the same answer returns the stored result; a different answer to an answered question -> 409; after a timeout any answer to that question returns the stored timeout; response has `test_completed` and, for a timeout, `timed_out: true`; `explanation_html` when the running quiz has `show_right_answer` and `show_explanation` on and the question has an explanation, never on a whole-quiz timeout), `POST /api/question-start` (ignored for an answered question; response adds `remaining_seconds` / `quiz_remaining_seconds` when a time limit applies), `GET /api/verify-user/{user_id}`
+- `POST /api/register` (optional `registration_token`: a repeat with the same token returns the existing user), `PUT /api/update-registration`, `POST /api/submit-answer` (repeat with the same answer returns the stored result; a different answer to an answered question -> 409; after a timeout any answer to that question returns the stored timeout; response has `test_completed` and, for a timeout, `timed_out: true`; `explanation_html` when the running quiz has `show_right_answer` and `show_explanation` on and the question has an explanation, never on a whole-quiz timeout), `POST /api/question-start` (starts no clock for an answered question; response has the `question` without its answer and adds `remaining_seconds` / `quiz_remaining_seconds` when a time limit applies), `GET /api/verify-user/{user_id}`
 - `GET /attach/{filename}` - Download quiz file attachment (Content-Disposition: attachment)
 
 **Admin (session cookie required, local network only):**
 - `POST /api/admin/auth` - Authenticate with master key in request body (`{"master_key": "..."}`)
-- `GET /api/admin/check-session`, `GET /api/admin/version-check`, `PUT /api/admin/approve-user`, `POST /api/admin/force-show-answers`, `GET /api/admin/list-quizzes`, `POST /api/admin/switch-quiz` (optional `settings`: start settings for this run; 400 with `errors` and no switch when invalid; response has the running `settings`), `PUT /api/admin/config` (accepts `{content: yaml}` or `{data: {section: {...}}}` for JSON partial update; response includes `config_content` and `config_data`)
+- `GET /api/admin/check-session`, `GET /api/admin/version-check`, `PUT /api/admin/approve-user`, `POST /api/admin/force-show-answers`, `GET /api/admin/list-quizzes` (also `downloadable_quizzes`), `POST /api/admin/switch-quiz` (optional `settings`: start settings for this run; 400 with `errors` and no switch when invalid; response has the running `settings`), `GET /api/admin/config` (`config_path`, `config_content`, `config_data`), `PUT /api/admin/config` (accepts `{content: yaml}` or `{data: {section: {...}}}` for JSON partial update; response includes `config_content` and `config_data`)
 - `POST /api/admin/preview-explanation` - Render explanation Markdown for the editor preview (`{"markdown": "..."}` -> `{"html": "..."}`)
 - Quiz management: `GET /api/admin/quiz/{filename}`, `POST /api/admin/create-quiz`, `PUT /api/admin/quiz/{filename}`, `DELETE /api/admin/quiz/{filename}`, `POST /api/admin/download-quiz`, `POST /api/admin/unite-quizzes`, `POST /api/admin/validate-quiz` (checks quiz data without saving). A name with a folder part is refused
 - Editor pickers: `GET /api/admin/list-images` (images in quizzes/imgs/), `GET /api/admin/list-files` (list files in quizzes/attach/)
 - Checker templates: `GET /api/admin/list-checker-templates`
 - File management: `GET /api/files/list`, `GET /api/files/{type}/view/{filename}`, `GET /api/files/{type}/download/{filename}`, `PUT /api/files/quizzes/save/{filename}`
+- Wi-Fi of the Raspberry Pi (404 without `WEBQUIZ_WIFI_CONF`): `GET /api/files/wifi` (`{path, settings, folder, networks: [{name, use, settings}]}`, `password_set` instead of the passwords), `PUT /api/files/wifi` (the form or `{content: text}`; 400 with `errors`), `GET /api/files/wifi/text` (`{content}`, with the passwords); saved networks: `POST /api/files/wifi/networks`, `PUT|DELETE /api/files/wifi/networks/{name}`, `GET .../{name}/text`, `POST .../{name}/use` (copies it to `wifi.conf`). Every change answers with the new state and a `message`
 - Tunnel management: `POST /api/admin/tunnel/connect`, `POST /api/admin/tunnel/disconnect`
 - File transfer: `GET /api/admin/transfer`, `POST /api/admin/transfer/send` (`{to, files: [{type, name}]}`), `POST /api/admin/transfer/{request_id}/accept` (optional `{files: [{type, name, action: save|replace|rename|skip, new_name}]}`; 400 keeps the request open), `POST /api/admin/transfer/{request_id}/reject`
 
@@ -71,10 +73,11 @@ Same paths, methods, JSON fields, status codes and error texts as 1.19.
 - `POST /api/transfer/offer`, `GET /api/transfer/download/{token}/{type}/{filename}`, `POST /api/transfer/result`. The JSON must stay byte-compatible with the Python server (1.19 and 2.0 servers can send files to each other)
 
 **Pages (admin pages: local network only):**
-- `GET /` quiz page; `GET /admin/`, `/live-stats/`, `/files/`, `/review/` (also without the final slash), `GET /files/csv/{filename}` (`?question=`, `?user=`, `?embedded=1`); `/assets/`, `/imgs/`
+- `GET /` quiz page; `GET /admin/`, `/live-stats/`, `/files/`, `/review/` (also without the final slash), `GET /files/csv/{filename}` (`?question=`, `?user=`, `?embedded=1`); `GET /api/picture/{id}` (a locked quiz picture); `/assets/`, `/imgs/`
 
 **WebSockets:**
-- `WS /ws/live-stats` (local network only), `WS /ws/admin` (local network only: admin approval, tunnel status, `transfer_request`, `transfer_request_removed`, `transfer_result`; `review` in `initial_state` and `review_status` `{has_manual, pending_count, reviewers}`)
+- Every socket refuses a page of another website (`fromOwnPage`: the host name of `Origin` must be the one of `Host`)
+- `WS /ws/live-stats`, `WS /ws/admin` (guard of the admin API, refused before the upgrade; `/ws/admin`: admin approval, tunnel status, `transfer_request`, `transfer_request_removed`, `transfer_result`; `review` in `initial_state` and `review_status` `{has_manual, pending_count, reviewers}`)
 - `WS /ws/review` (guard of the admin API, refused before the upgrade; ping every 30 s): server sends `review_state` `{item: {review_id, question, image, answer, correct_value, points} | null, pending_count, has_manual, already_decided}`; page sends `verdict` `{review_id, is_correct: bool}`, `take_shared`, `ping`
 
 ## Boot Data Contract
@@ -104,7 +107,7 @@ Screenshots of the docs: `make build && npm --prefix scripts ci && npm --prefix 
 ### Environment Requirements
 - Go 1.26+, Node.js 22+
 - Minimum systems of the binaries: macOS 12+, Windows 10+ (Go requirement). Linux: amd64, arm64, 32-bit ARM (`GOARM=6`)
-- Environment variables: `WEBQUIZ_MASTER_KEY`, `WEBQUIZ_BINARY_DIR`, `WEBQUIZ_IS_BINARY`, and for tests only `WEBQUIZ_TIME_LIMIT_GRACE_SECONDS`, `WEBQUIZ_TIME_LIMIT_CHECK_INTERVAL`
+- Environment variables: `WEBQUIZ_MASTER_KEY`, `WEBQUIZ_BINARY_DIR`, `WEBQUIZ_IS_BINARY`, `WEBQUIZ_WIFI_CONF` (path of `wifi.conf`, set by the start script of the Raspberry Pi image), and for tests only `WEBQUIZ_TIME_LIMIT_GRACE_SECONDS`, `WEBQUIZ_TIME_LIMIT_CHECK_INTERVAL`
 
 ## Testing
 - **Ports**: no test uses a fixed port. `testutil.StartServer` and the Playwright fixture pick a free port. CLI tests that run the real binary also use a free port
@@ -123,7 +126,7 @@ Screenshots of the docs: `make build && npm --prefix scripts ci && npm --prefix 
 - **Desktop version** (new in 2.0) - the menu: "WebQuiz <version> — <student address>" (the first address of the admin page's list, looked up again every 30 s) or the start error (a busy port gets a plain text; a broken `webquiz.yaml` is shown while the server runs with the defaults, as in the console version), the folder line, open admin panel / live stats / file manager at `http://127.0.0.1:<port>/`, Quit. Texts: `i18n.Tray` (uk/en by `language`). Quit, Ctrl+C, SIGTERM and the end of the session all call the same stop (`serving.stop`), which writes the waiting CSV rows. Nothing goes to stdout/stderr (Windows GUI program, `-H windowsgui`): log lines from before the log file are kept and written to it, Go's standard log (the tray library) goes to it too, and Windows also shows a message box. `-d` is not supported (a log line). macOS: `runtime.LockOSThread` in `init`, the tray runs on the main thread. Linux: StatusNotifierItem over D-Bus; without a tray the server still runs
 - **Middleware-based error handling**: handlers return an error; the error text becomes `{"error": text}` like 1.19
 - **Configuration**: `internal/config`, all sections optional, validated before save. Quiz-wide on/off settings must be real booleans
-- **6 digits user ID** stored by user_id as key
+- **11 digits user ID** (random; 1.19 had 6) stored by user_id as key. The number alone opens the student's results at `verify-user`, so it must not be possible to try them all; 11 digits is the most that Excel shows as they are
 - **Server-side timing** for accuracy. A question's clock starts at `POST /api/question-start` (when the page shows it), also for the first question; registration and approval do not start it. A repeated question-start does not restart it. `current_question_ids[user_id]` names the question whose clock runs; `quiz_start_times[user_id]` is the whole-quiz clock. question-start returns 404 for an unknown question and starts clocks only for the student's next unanswered question. `question_ready_times[user_id]` is the fallback start for the time limit check when an answer arrives without question-start
 - **Quiz time limits** - `internal/timelimits`: `per_question` or `whole_quiz` seconds (0 = none), questions may set their own in per-question mode. Submit order: stored timeout -> repeat/order/409 checks -> whole quiz -> empty answer -> late answer past `L + grace` -> timeout -> normal. Grace 5 s. A timeout is stored as `selected_answer` "" in CSV, `is_correct` false, 0 points; live stats state `"timeout"`. A watcher goroutine runs `check_time_limits` every second for pages that went quiet
 - **Multi-file quiz system** in `quizzes/` dir, auto-created with a default quiz if missing; names with a folder part are refused
@@ -153,11 +156,14 @@ Screenshots of the docs: `make build && npm --prefix scripts ci && npm --prefix 
 - **Quiz file attachments** - `file` field, files in `quizzes/attach/`, served at `/attach/` with forced download
 - **Gzip copies of the page files** - `vite build` writes `name.gz` (best compression, only when smaller) next to every .js, .css, .svg and .json in `web/dist`. `serveAssets` sends the copy when Accept-Encoding allows gzip, with `Content-Encoding: gzip`, the type of the file itself and `Vary: Accept-Encoding`. Pictures (`/imgs/`) and the HTML pages (made per request) are sent as they are
 - **Question text copy prevention** - questions have `user-select: none` and a `copy` handler; text inputs stay selectable
-- **File manager** shows the whole `webquiz.yaml` (also `master_key`) to every computer on the local network, as in 1.19
+- **Wi-Fi tab** (new after 2.1.0) - the file manager shows it only when `WEBQUIZ_WIFI_CONF` is set. A variable and not an option, because an older webquiz ignores a variable but does not start with an unknown option. The device runs `wifi.conf` as a shell script as root. So the form (`wifi.Save`) puts every value in single quotes, and the Text view (`text.go`) accepts only notes and known keys with plain values: no commands, no `$`, no other variables (`PATH`, `WEBQUIZ_BIN`); lines the file already had may stay. The form never gets the passwords, an empty field keeps the saved one; the Text view has them. Saved networks (`networks.go`) follow the rules of the setup page (`wifi-setup-server.py`: names, the hotspot of `wifi.conf` goes along). `Use` first saves the network of `wifi.conf` when it is not in the list. WebQuiz only writes the file: the device reads it at the next boot
+- **Questions come one by one** - the quiz page holds no questions (1.19 sent them all before the registration). `register` and `verify-user` give only `question_ids` (the student's order), and the `question-start` reply holds the `question`: the student's next one or one already answered, never one that is ahead. A student who waits for approval gets 403 from `question-start` and `submit-answer`. Do not add a way to get a question without starting its clock. Tests: `questions_early_test.go`
+- **Pictures come early, but locked** - the page downloads all pictures of the quiz while the student fills in the form (`pictures.go`, `web/src/quiz/pictures.ts`). `GET /api/picture/{id}` gives a picture encrypted with ChaCha20 under a name that says nothing (id and key: HMAC of path, file version and a secret of this server run); the `question-start` reply brings the keys (`pictures`). `register`/`verify-user` also give `question_pictures` (question id -> picture ids), so the page downloads in the student's order, 3 at a time, and goes on with `Range` after a break. The page sends `question-start` only when the question's pictures are here, so the clock does not run while they download; not when the whole-quiz clock runs or after a reload with `clock_running: true`. Tests: `pictures_test.go`, `pictures.test.ts`, the harness's `weak-network*` scenarios
+- **Private data** - config, logs, results, right answers, the list of quizzes and student names are given only by routes with the `adminOnly` guard. An admin page is sent to any device of the local network before the login, so its boot data must not have any of this: the page asks an API after the login. `/imgs/` does not list its files. The quiz page does not name other quizzes. `private_data_test.go` opens every address without a key and looks for secrets: add new kinds of private data there
 
 ## Key Flows
 
-**Quiz**: Load YAML -> boot data in HTML -> register user -> cookie session -> question-start -> submit answers -> validate -> in-memory -> CSV flush
+**Quiz**: Load YAML -> boot data in HTML (no questions) -> register user -> cookie session -> question-start gives one question -> submit answer -> the next question-start -> validate -> in-memory -> CSV flush
 **Approval**: Register -> `approved: false` -> admin WebSocket notified -> approve -> student checks -> quiz begins -> timing starts at question-start
 **Admin**: Switch quiz -> reset all state -> new CSV files
 **Config Hot-Reload**: validate YAML -> back up -> write -> reload -> detect restart-required changes -> apply safe ones -> reload templates -> disconnect tunnel -> restart quiz. On failure: roll back the file

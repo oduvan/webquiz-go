@@ -78,6 +78,62 @@ func pyContainsKey(data any, key string) (bool, error) {
 const formMergeFailed = "Could not save the form: the form's values could not be put into the config file safely, " +
 	"so the file was not changed. Please make this change in the YAML view."
 
+const noConfigFileText = "No config file was specified. Server started without --config parameter."
+
+// adminGetConfig is GET /api/admin/config: the config file for the Config tab
+// of the file manager. Python put it into the page of the file manager, where
+// every device on the local network could read it with the master key in it.
+func (s *Server) adminGetConfig(w http.ResponseWriter, _ *http.Request) error {
+	var path string
+	s.withLock(func() { path = s.cfg.ConfigPath })
+	if path == "" {
+		return writeError(w, http.StatusBadRequest, noConfigFileText)
+	}
+	content, data := s.readConfigForForm(path)
+	return writeJSON(w, http.StatusOK, map[string]any{"config_path": path, "config_content": content, "config_data": data})
+}
+
+// readConfigForForm reads the config file for the file manager: its text and
+// the values of the config form (nil when the file is not valid YAML, an
+// empty text when it cannot be read).
+func (s *Server) readConfigForForm(path string) (string, any) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		s.log.Warn(fmt.Sprintf("Could not read config file: %v", err))
+		return "", nil
+	}
+	content := string(raw)
+	defaults := map[string]any{"language": "uk", "extra_answers_with_users_csv": false, "registration": map[string]any{}}
+	if pyval.Strip(content) == "" {
+		return content, defaults
+	}
+	parsed, err := pyval.LoadYAML(raw)
+	if err != nil {
+		s.log.Warn(fmt.Sprintf("Could not read config file: %v", err))
+		return content, nil
+	}
+	m, ok := parsed.(map[string]any)
+	if !ok || len(m) == 0 {
+		return content, defaults
+	}
+	language, ok := m["language"]
+	if !ok {
+		language = "uk"
+	}
+	registration, ok := m["registration"].(map[string]any)
+	if !ok {
+		registration = map[string]any{}
+	}
+	return content, map[string]any{
+		"language":                     language,
+		"extra_answers_with_users_csv": pyval.Truthy(m["extra_answers_with_users_csv"]),
+		"registration":                 registration,
+	}
+}
+
 // adminUpdateConfig is PUT /api/admin/config (admin_update_config). The
 // body is {"content": "<yaml text>"} or {"data": {section: {...}}}, a
 // partial update that keeps the comments of the file. The merged text of a
@@ -93,7 +149,7 @@ func (s *Server) adminUpdateConfig(w http.ResponseWriter, r *http.Request) error
 	var configPath string
 	s.withLock(func() { configPath = s.cfg.ConfigPath })
 	if configPath == "" {
-		return writeError(w, http.StatusBadRequest, "No config file was specified. Server started without --config parameter.")
+		return writeError(w, http.StatusBadRequest, noConfigFileText)
 	}
 
 	var content string

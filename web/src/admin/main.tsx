@@ -14,7 +14,6 @@ function devBoot(): AdminBoot {
   return {
     is_trusted_ip: false,
     network_info: { urls: [{ label: 'Network Access (192.168.1.10)', quiz_url: 'http://192.168.1.10:8080/' }] },
-    downloadable_quizzes: [],
     version: 'dev',
     tunnel_public_key: '',
     repo_url: '',

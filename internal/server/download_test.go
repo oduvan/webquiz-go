@@ -293,9 +293,16 @@ func TestAdminPageDoesNotExposeTheToken(t *testing.T) {
 	ts := testutil.StartServer(t, testutil.Options{Config: map[string]any{"quizzes": []any{map[string]any{
 		"name": "Private Quiz", "download_path": "https://example.com/archive.zip", "folder": "data", "auth_header_token": "secret-token-123",
 	}}}})
-	page := ts.AdminClient(t, "test123").Do(t, "GET", "/admin/", nil)
-	if page.Status != 200 || !strings.Contains(page.Text(), "Private Quiz") || strings.Contains(page.Text(), "secret-token-123") {
-		t.Errorf("status %d, has name %v, has token %v", page.Status, strings.Contains(page.Text(), "Private Quiz"), strings.Contains(page.Text(), "secret-token-123"))
+	admin := ts.AdminClient(t, "test123")
+	page := admin.Do(t, "GET", "/admin/", nil)
+	if page.Status != 200 || strings.Contains(page.Text(), "secret-token-123") {
+		t.Errorf("page: status %d, has token %v", page.Status, strings.Contains(page.Text(), "secret-token-123"))
+	}
+	// The page gets the quizzes with the quiz list after the login (in Python
+	// they were in the page itself).
+	list := admin.GetJSON(t, "/api/admin/list-quizzes")
+	if list.Status != 200 || !strings.Contains(list.Text(), "Private Quiz") || strings.Contains(list.Text(), "secret-token-123") {
+		t.Errorf("list: status %d, %s", list.Status, list.Body)
 	}
 }
 
@@ -441,8 +448,7 @@ func TestQuestionWithFileFieldInIndex(t *testing.T) {
 			map[string]any{"options": []any{"A", "B", "C"}, "correct_answer": 0, "image": "/imgs/chart.png", "file": "raw_data.json"},
 		},
 	}}})
-	boot := pageBoot(t, readIndex(t, ts))
-	questions, _ := boot["questions"].([]any)
+	questions := studentQuestions(t, ts)
 	if len(questions) != 4 {
 		t.Fatalf("%d questions", len(questions))
 	}

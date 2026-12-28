@@ -1,5 +1,6 @@
 // The live stats page on a phone (375 px): the page itself never scrolls sideways;
 // the table scrolls inside its own box.
+import { openLiveStats } from '../../fixtures/helpers';
 import { defaultQuiz, expect, hasHorizontalScroll, test } from '../../fixtures/quiz';
 
 test('the live stats page fits a 375 px screen', async ({ page, request, launch }) => {
@@ -14,7 +15,7 @@ test('the live stats page fits a 375 px screen', async ({ page, request, launch 
     await request.post(`${server.url}/api/register`, { data: { username: name } });
   }
 
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await expect(page.locator('#statsBody tr')).toHaveCount(2);
   expect(await hasHorizontalScroll(page)).toBe(false);
 
@@ -41,7 +42,7 @@ test('768 px is still the phone layout of live stats, 769 px the wide one', asyn
     page.locator(selector).first().evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 
   await page.setViewportSize({ width: 768, height: 1024 });
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await expect(page.locator('#statsBody tr')).toHaveCount(1);
   expect(await style('.live-page', 'padding-left')).toBe('10px');
   expect(await style('.filter-button', 'font-size')).toBe('14px');

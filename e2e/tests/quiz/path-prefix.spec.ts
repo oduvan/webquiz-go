@@ -1,7 +1,6 @@
 // Review Focus 2: the tunnel serves the quiz at {base_url}/{socket_name}/, so the page
 // must load its assets, API calls and images with relative addresses. A small proxy
 // serves the quiz under /abc123/ and strips the prefix, like the tunnel server.
-import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startPrefixProxy } from '../../fixtures/prefix-proxy';
 import { defaultQuiz, EN, expect, test } from '../../fixtures/quiz';
@@ -31,10 +30,8 @@ test('the whole quiz works under /abc123/, like behind the tunnel', async ({ pag
         { question: 'Type 42', checker: "assert user_answer.strip() == '42', 'Not 42'", default_value: '' },
       ],
     }),
+    images: { 'question.png': PNG, 'a.png': PNG, 'b.png': PNG },
   });
-  for (const name of ['question.png', 'a.png', 'b.png']) {
-    writeFileSync(path.join(server.dir, 'quizzes', 'imgs', name), PNG);
-  }
   const proxy = await startPrefixProxy(server.url, 'abc123');
   try {
     const failed: string[] = [];
@@ -44,19 +41,18 @@ test('the whole quiz works under /abc123/, like behind the tunnel', async ({ pag
     });
     const images: string[] = [];
     page.on('request', (request) => {
-      if (request.url().indexOf('/imgs/') !== -1) images.push(request.url());
+      if (request.url().indexOf('/api/picture/') !== -1) images.push(request.url());
     });
 
     await page.goto(proxy.url);
     // The page's scripts and styles came through the prefix: the form is drawn
     await expect(page.locator('#username')).toBeVisible();
     // The images are loaded while the student registers (preloading), under the prefix
-    await expect.poll(() => images.filter((url) => url.indexOf('/abc123/imgs/') !== -1).length).toBeGreaterThanOrEqual(3);
+    await expect.poll(() => images.filter((url) => url.indexOf('/abc123/api/picture/') !== -1).length).toBe(3);
 
     await page.locator('#username').fill('Remote student');
     await page.locator('.register-btn').click();
     await expect(page.locator('.question-text')).toHaveText('Which picture?');
-
     const naturalWidth = (selector: string) =>
       page.locator(selector).first().evaluate((element: HTMLImageElement) => element.naturalWidth);
     await expect.poll(() => naturalWidth('.question-image')).toBeGreaterThan(0);

@@ -7,6 +7,14 @@ export interface QuizEntry {
   title: unknown;
 }
 
+// A quiz of the config's "quizzes" list, for the "download" buttons. It comes
+// with the quiz list.
+export interface DownloadableQuiz {
+  name: string;
+  download_path: string;
+  folder: string;
+}
+
 // A student who waits for approval: registration fields by field name.
 export interface PendingUser {
   username: string;

@@ -26,9 +26,9 @@ Every command prints `STEP <n>`, the time, what happened, the text on the SCREEN
 
 1. `open`, then `type "{name}"`, then click the registration button. If the form has more fields (TYPE INTO lists them), run `type` once more for each of them before you click the button: each `type` fills the next empty field.
 2. Answer the questions as your persona would. The quiz is usually in Ukrainian (in an English quiz the buttons are "Register", "Submit answer", "Continue" and "Next"); answer with your best guess. To answer: click an option (or type into the answer box), then click the submit button "Відправити відповідь". If a "Продовжити" (Continue) or "Далі" (Next) button appears, click it to go on. An option that is a picture shows in CLICKABLE as `[image circle.png]`: click it with exactly that text.
-3. Stop when the screen shows your result ("Результат:" or "Result:"), or when you cannot go on. Use at most 60 commands.
+3. Stop when the screen shows your result ("Результат:" or "Result:"), or when you cannot go on. Use at most 60 commands (unless your description above gives another number).
 
-Use only this tool. Do not read files, code or anything else.
+Use only this tool. Do not read files, code or anything else (only the screenshots, when your description above asks for it).
 
 ## Your report (your final message)
 

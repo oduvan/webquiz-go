@@ -13,6 +13,7 @@ import {
   loadQuizFiles,
   pickRunningQuiz,
   questionsLeft,
+  questionsTotal,
   thinkSeconds,
   timerSeconds,
   wrongAnswer,
@@ -22,6 +23,7 @@ import {
 
 const geography: QuizFile = {
   file: 'geography.yaml',
+  title: 'Географія',
   questions: [
     { question: 'Столиця Польщі?', options: ['Варшава', 'Краків'], correct_answer: 0 },
     { question: 'Які міста в Україні?', options: ['Київ', 'Рим', 'Львів'], correct_answer: [0, 2] },
@@ -31,6 +33,7 @@ const geography: QuizFile = {
 };
 const copy: QuizFile = {
   file: 'geography_copy.yaml',
+  title: 'Географія',
   questions: [{ question: 'Столиця Польщі?', options: ['Краків', 'Варшава'], correct_answer: 1 }],
 };
 
@@ -65,9 +68,10 @@ describe('finding the question on the screen in the quiz files', () => {
     expect(findQuestion([geography, same], shown('Столиця Польщі?', ['Варшава', 'Краків']), 'other.yaml')?.file.file).toBe('other.yaml');
   });
 
-  it('knows the running quiz from the question texts of the page', () => {
-    expect(pickRunningQuiz([geography, copy], ['Столиця Польщі?'])).toBe('geography_copy.yaml');
-    expect(pickRunningQuiz([geography, copy], ['Інше питання'])).toBeNull();
+  it('knows the running quiz from the title and the number of questions on the page', () => {
+    expect(pickRunningQuiz([geography, copy], 'Географія', 1)).toBe('geography_copy.yaml');
+    expect(pickRunningQuiz([geography, copy], 'Географія', null)).toBe('geography.yaml');
+    expect(pickRunningQuiz([geography, copy], 'Історія', 1)).toBeNull();
   });
 
   it('reads the quiz files of a folder and skips broken ones', () => {
@@ -115,6 +119,8 @@ describe('timing and forms', () => {
     expect(timerSeconds(null)).toBeNull();
     expect(questionsLeft('Питання 2 з 5')).toBe(4);
     expect(questionsLeft('Question 5 of 5')).toBe(1);
+    expect(questionsTotal('Питання 2 з 5')).toBe(5);
+    expect(questionsTotal('')).toBeNull();
   });
 
   it('thinks 2-8 s, less when a time limit is close', () => {

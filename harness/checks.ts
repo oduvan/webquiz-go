@@ -824,6 +824,8 @@ interface Registration {
 interface Participant {
   role: string;
   device: string;
+  /** The student's network in a few words. */
+  network?: string;
 }
 
 /** The text of a question as the CSV stores it ("" for a question with only a picture). */
@@ -839,7 +841,7 @@ function questionTextMap(questions: Json[]): Record<string, string> {
 function participantsOf(events: Json[]): Map<string, Participant> {
   const people = new Map<string, Participant>();
   for (const event of events) {
-    if (event.kind === 'participant') people.set(event.student, { role: event.role, device: event.device });
+    if (event.kind === 'participant') people.set(event.student, { role: event.role, device: event.device, network: event.network });
   }
   // Runs recorded before participants were logged: read the "added" notes
   for (const event of events) {
@@ -1126,13 +1128,14 @@ function checkRun(
     });
   }
 
-  // Time limits: the page's own (boot data), else the scenario's
+  // Time limits: the scenario's, and what the page was told with each question
   const limits: Record<string, number> = {};
-  const someBoot = registrations.find((reg) => reg.boot)?.boot;
-  if (someBoot && Array.isArray(someBoot.questions)) {
-    for (const question of someBoot.questions) limits[run.text[String(question.id)] ?? `#${question.id}`] = Number(question.time_limit) || 0;
-  } else {
-    for (const [qid, limit] of Object.entries(meta.limits ?? {})) limits[run.text[String(Number(qid))] ?? `#${qid}`] = limit as number;
+  for (const [qid, limit] of Object.entries(meta.limits ?? {})) limits[run.text[String(Number(qid))] ?? `#${qid}`] = limit as number;
+  for (const { request, response } of record.calls('/api/question-start')) {
+    const question = response?.body?.question;
+    if (question && users.has(String(request.body?.user_id))) {
+      limits[run.text[String(question.id)] ?? `#${question.id}`] = Number(question.time_limit) || 0;
+    }
   }
 
   // Registration fields
@@ -1217,7 +1220,7 @@ function checkRun(
     'Requests and stored answers agree': checkSubmitsMatchRows(submits, rows, allowed),
     'Results screen matches stored answers': checkScreenScores(finalScores, rows, Object.keys(run.text).length),
     'Live stats match stored answers': checkLiveStats(finalStates, rows),
-    'Server time per answer matches the browser (±1.5 s)': checkTimeAccuracy(rows, measured),
+    [`Server time per answer matches the browser (±${meta.time_tolerance ?? 1.5} s)`]: checkTimeAccuracy(rows, measured, meta.time_tolerance),
     'Planned outcomes of the scripted edge cases': checkExpectations(expectations, rows, userOf, run.text),
     'Results screen follows the settings (score, list, "answers later", correct column)': checkResultsScreens(resultScreens),
     'Correct answers stay hidden until everyone finishes': checkAnswersHidden(finalReplies, classEvents),
@@ -1367,6 +1370,35 @@ function teacherSummary(record: RunRecord, name: string): string[] {
   return lines;
 }
 
+/** When the pictures of the questions appeared, for each student (what PICTURES_JS in classroom.ts recorded). */
+function pictureReport(record: RunRecord): string[] {
+  const events = record.events.filter((event) => event.kind === 'pictures');
+  if (!events.some((event) => event.pictures > 0)) return [];
+  const longest = (values: number[]) => (values.length ? Math.max(...values).toFixed(1) : '–');
+  const middle = (values: number[]) => (values.length ? [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)].toFixed(1) : '–');
+  const lines = [
+    '',
+    '## Pictures',
+    '',
+    'Wait = seconds from the question to its last picture. Opening = seconds from the last click to the next question.',
+    '',
+    '| Student | Network | With pictures | At once (< 0.5 s) | Wait: middle / longest | Never came | Broken | Opening: middle / longest |',
+    '|---|---|---|---|---|---|---|---|',
+  ];
+  for (const name of [...new Set(events.map((event) => String(event.student)))].sort()) {
+    const own = events.filter((event) => event.student === name);
+    const pictures = own.filter((event) => event.pictures > 0);
+    const waits = pictures.filter((event) => event.wait !== null).map((event) => Number(event.wait));
+    const openings = own.filter((event) => event.opened_after !== null).map((event) => Number(event.opened_after));
+    lines.push(
+      `| ${name} | ${record.people.get(name)?.network ?? 'good'} | ${pictures.length} | ${waits.filter((wait) => wait < 0.5).length} | ` +
+        `${middle(waits)} / ${longest(waits)} | ${pictures.length - waits.length} | ${pictures.filter((event) => event.broken > 0).length} | ` +
+        `${middle(openings)} / ${longest(openings)} |`,
+    );
+  }
+  return lines;
+}
+
 function writeReport(
   runDir: string,
   meta: Json,
@@ -1434,6 +1466,7 @@ function writeReport(
     lines.push('');
     lines.push('No student registered, so there is no data to check.');
   }
+  lines.push(...pictureReport(record));
   lines.push('');
   lines.push('## Phone screens');
   lines.push('');

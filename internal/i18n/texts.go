@@ -8,6 +8,12 @@ var ukTexts = map[string]string{
 	"loading":       "Завантаження...",
 	"checking_data": "Перевірка ваших даних...",
 
+	// The next question on a slow network (new in the Go version)
+	"loading_question":      "Завантаження питання...",
+	"loading_pictures":      "Завантаження зображень... {percent}%",
+	"time_not_started":      "Час на відповідь ще не йде.",
+	"open_without_pictures": "Відкрити без зображень",
+
 	// Registration
 	"register_title":        "Зареєструйтеся для початку тесту",
 	"register_button":       "Зареєструватися",
@@ -132,6 +138,12 @@ var enTexts = map[string]string{
 	// Loading state
 	"loading":       "Loading...",
 	"checking_data": "Checking your data...",
+
+	// The next question on a slow network (new in the Go version)
+	"loading_question":      "Loading the question...",
+	"loading_pictures":      "Loading the pictures... {percent}%",
+	"time_not_started":      "The time for your answer has not started yet.",
+	"open_without_pictures": "Open without the pictures",
 
 	// Registration
 	"register_title":        "Register to start the quiz",

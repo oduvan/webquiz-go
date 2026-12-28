@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -164,8 +166,8 @@ func (h *wsHub) closeHub() []*wsClient {
 // sends initialState() first, then every broadcast of the hub, and answers
 // {"type": "ping"} with {"type": "pong"} until the client leaves.
 // initialState runs under s.mu, together with joining the hub (see
-// broadcastLiveStats). Any origin is accepted, as aiohttp did; the routes
-// are for the local network only.
+// broadcastLiveStats). Only pages of this server may connect (fromOwnPage);
+// aiohttp accepted any origin.
 func (s *Server) serveWebSocket(w http.ResponseWriter, r *http.Request, hub *wsHub, initialState func() any) error {
 	return s.serveWebSocketJoin(w, r, hub, func(c *wsClient) bool { return s.joinHub(hub, c, initialState) })
 }
@@ -191,6 +193,10 @@ type socketHooks struct {
 
 // serveWebSocketWith is serveWebSocketJoin with hooks.
 func (s *Server) serveWebSocketWith(w http.ResponseWriter, r *http.Request, hub *wsHub, join func(c *wsClient) bool, hooks socketHooks) error {
+	if !fromOwnPage(r) {
+		return writeError(w, http.StatusForbidden, "WebSocket connections from other websites are not allowed")
+	}
+	// InsecureSkipVerify: fromOwnPage has checked the origin
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return nil // Accept has answered the request
@@ -246,6 +252,22 @@ func (s *Server) serveWebSocketWith(w http.ResponseWriter, r *http.Request, hub 
 			return nil
 		}
 	}
+}
+
+// fromOwnPage tells whether a WebSocket request comes from a page of this
+// server. A browser lets every website connect to any address, and a trusted
+// IP needs no key. So without this check a website that is open on the
+// teacher's computer could read the sockets. The browser names the website in
+// Origin; other programs send none. The ports are not compared: a proxy may
+// pass the Host without its port.
+func fromOwnPage(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	page, err := url.Parse(origin)
+	server := url.URL{Host: r.Host}
+	return err == nil && page.Hostname() != "" && strings.EqualFold(page.Hostname(), server.Hostname())
 }
 
 // pingClient sends a WebSocket ping every interval and drops the client

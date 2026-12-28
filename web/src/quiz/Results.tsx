@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import type { Translations } from '../shared/boot';
 import { formatPoints } from '../shared/points';
 import { Button } from '../shared/ui';
@@ -7,15 +8,20 @@ import type { ClientTestResult, FinalResults, ResultsContent, ServerTestResult }
 // The results screen: the score, the points (when some question is not worth 1 point),
 // a note while the right answers wait for the other students, and the list of answers.
 
+// Gives the address of a picture ("imgs/x.png"): the page already has the pictures of the quiz,
+// so a slow network does not load them again.
+const PictureAddress = createContext((relativePath: string) => relativePath);
+
 function QuestionCell({ question, image, file, T }: { question: unknown; image: unknown; file: unknown; T: Translations }) {
   const display = questionDisplay(question, image, file, T);
+  const pictureAddress = useContext(PictureAddress);
   if (display.fallback !== null) return <>{display.fallback}</>;
   return (
     <>
       {display.text}
       {display.image ? (
         <div className="mt-1">
-          <img src={display.image} alt={fileName(display.image)} className="results-question-image" />
+          <img src={pictureAddress(display.image)} alt={fileName(display.image)} className="results-question-image" />
         </div>
       ) : null}
       {display.file ? (
@@ -32,8 +38,9 @@ function QuestionCell({ question, image, file, T }: { question: unknown; image: 
 
 function AnswerText({ answer }: { answer: unknown }) {
   const { multiple, parts } = answerParts(answer);
+  const pictureAddress = useContext(PictureAddress);
   const show = (part: { image?: string; text?: string }) =>
-    part.image ? <img src={part.image} alt={fileName(part.image)} className="results-answer-image" /> : part.text;
+    part.image ? <img src={pictureAddress(part.image)} alt={fileName(part.image)} className="results-answer-image" /> : part.text;
   if (multiple) {
     return (
       <>
@@ -239,17 +246,28 @@ function ClientResults({ results, T, showFinalList }: { results: ClientTestResul
   );
 }
 
-export function Results({ content, T, showFinalList, showRightAnswer }: { content: ResultsContent; T: Translations; showFinalList: boolean; showRightAnswer: boolean }) {
-  if (content.kind === 'server') {
-    return (
-      <ServerResults
-        final={content.final}
-        sawPendingReview={content.sawPendingReview}
-        T={T}
-        showFinalList={showFinalList}
-        showRightAnswer={showRightAnswer}
-      />
-    );
-  }
-  return <ClientResults results={content.results} T={T} showFinalList={showFinalList} />;
+interface ResultsProps {
+  content: ResultsContent;
+  T: Translations;
+  showFinalList: boolean;
+  showRightAnswer: boolean;
+  pictureAddress?: (relativePath: string) => string;
+}
+
+export function Results({ content, T, showFinalList, showRightAnswer, pictureAddress = (path) => path }: ResultsProps) {
+  return (
+    <PictureAddress.Provider value={pictureAddress}>
+      {content.kind === 'server' ? (
+        <ServerResults
+          final={content.final}
+          sawPendingReview={content.sawPendingReview}
+          T={T}
+          showFinalList={showFinalList}
+          showRightAnswer={showRightAnswer}
+        />
+      ) : (
+        <ClientResults results={content.results} T={T} showFinalList={showFinalList} />
+      )}
+    </PictureAddress.Provider>
+  );
 }

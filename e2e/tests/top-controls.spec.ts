@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { adminLogin } from '../fixtures/helpers';
+import { adminLogin, openLiveStats } from '../fixtures/helpers';
 import { defaultQuiz, expect, test, waitForQuestionNumber } from '../fixtures/quiz';
 
 const PHONE = { width: 375, height: 667 };
@@ -146,7 +146,7 @@ test('live stats: the theme button scrolls away and covers nothing at the top', 
   await page.setViewportSize(PHONE);
   const server = await launch();
   await request.post(`${server.url}/api/register`, { data: { username: 'Anna' } });
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await expect(page.locator('#statsBody tr')).toHaveCount(1);
   const toggle = page.locator('.theme-toggle');
   await expectNothingCovered(page, [toggle], [page.locator('.filter-bar'), page.locator('.stats-container')]);

@@ -1,10 +1,11 @@
 package server
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
-	"math/rand/v2"
+	"math/big"
 	"net/http"
 	"slices"
 	"strconv"
@@ -69,6 +70,15 @@ func (s *Server) randomQuestionOrderLocked() []int {
 	return order
 }
 
+// newUserID makes a student's number. The number alone opens the student's
+// results (verify-user), so it must be hard to guess: Python's 6 digits could
+// all be tried in seconds. 11 digits is the most that Excel shows as they are
+// in the CSV files.
+func newUserID() string {
+	n, _ := rand.Int(rand.Reader, big.NewInt(90_000_000_000)) // rand.Reader never fails
+	return strconv.FormatInt(10_000_000_000+n.Int64(), 10)
+}
+
 // registerUser is POST /api/register.
 func (s *Server) registerUser(w http.ResponseWriter, r *http.Request) error {
 	data, err := readJSON(r)
@@ -115,7 +125,7 @@ func (s *Server) register(data any) (int, map[string]any, error) {
 	}
 	userID := ""
 	for range 100 {
-		candidate := strconv.Itoa(100000 + rand.IntN(900000))
+		candidate := newUserID()
 		if _, taken := s.users[candidate]; !taken {
 			userID = candidate
 			break
@@ -183,7 +193,30 @@ func (s *Server) registrationReplyLocked(userID string) map[string]any {
 	if s.quiz.RandomizeQuestions && user.QuestionOrder != nil {
 		reply["question_order"] = slices.Clone(user.QuestionOrder)
 	}
+	if !s.waitsForApprovalLocked(user) {
+		reply["question_ids"] = s.questionIDsLocked(user)
+		reply["question_pictures"] = s.picturesByQuestionLocked()
+	}
 	return reply
+}
+
+// waitsForApprovalLocked tells whether the teacher still has to approve the
+// student. Until then the student gets no question. The caller holds mu.
+func (s *Server) waitsForApprovalLocked(user *User) bool {
+	return s.cfg.Registration.Approve && !user.Approved
+}
+
+// questionIDsLocked is the ids of all questions in the student's order. The
+// page asks for the questions with them, one by one. The caller holds mu.
+func (s *Server) questionIDsLocked(user *User) []int {
+	if s.quiz.RandomizeQuestions && user.QuestionOrder != nil {
+		return slices.Clone(user.QuestionOrder)
+	}
+	ids := make([]int, 0, len(s.quiz.Questions))
+	for _, question := range s.quiz.Questions {
+		ids = append(ids, question.ID())
+	}
+	return ids
 }
 
 // valueOr is Python's d.get(key, fallback).
@@ -284,7 +317,7 @@ func (s *Server) verifyUser(userID string) map[string]any {
 		return map[string]any{"valid": false, "message": "User ID not found"}
 	}
 	shuffled := s.quiz.RandomizeQuestions && user.QuestionOrder != nil
-	if s.cfg.Registration.Approve && !user.Approved {
+	if s.waitsForApprovalLocked(user) {
 		reply := map[string]any{
 			"valid":             true,
 			"user_id":           userID,
@@ -326,6 +359,7 @@ func (s *Server) verifyUser(userID string) map[string]any {
 		"approved":                  user.Approved,
 		"next_question_index":       next,
 		"total_questions":           total,
+		"question_ids":              s.questionIDsLocked(user),
 		"last_answered_question_id": lastAnswered,
 		"test_completed":            completed,
 	}
@@ -336,6 +370,8 @@ func (s *Server) verifyUser(userID string) map[string]any {
 		reply["final_results"] = s.userFinalResultsLocked(userID)
 		s.log.Info(fmt.Sprintf("User %s verification: test completed, returning final results", userID))
 	} else {
+		reply["question_pictures"] = s.picturesByQuestionLocked()
+		reply["clock_running"] = s.clockRunsLocked(userID)
 		s.log.Info(fmt.Sprintf("User %s verification: last_answered=%d, next_index=%d", userID, lastAnswered, next))
 	}
 	return reply
@@ -345,16 +381,9 @@ func (s *Server) verifyUser(userID string) map[string]any {
 // student has not answered yet, in the student's order. The caller holds mu
 // and knows that the student exists.
 func (s *Server) unansweredQuestionIDsLocked(userID string) []int {
-	order := s.users[userID].QuestionOrder
-	if !s.quiz.RandomizeQuestions || order == nil {
-		order = make([]int, 0, len(s.quiz.Questions))
-		for _, question := range s.quiz.Questions {
-			order = append(order, question.ID())
-		}
-	}
 	answered := s.answerResults[userID]
 	unanswered := []int{}
-	for _, questionID := range order {
+	for _, questionID := range s.questionIDsLocked(s.users[userID]) {
 		if _, done := answered[questionID]; !done {
 			unanswered = append(unanswered, questionID)
 		}
@@ -362,7 +391,7 @@ func (s *Server) unansweredQuestionIDsLocked(userID string) []int {
 	return unanswered
 }
 
-// questionStart is POST /api/question-start: the page shows a question.
+// questionStart is POST /api/question-start: the page opens a question.
 func (s *Server) questionStart(w http.ResponseWriter, r *http.Request) error {
 	data, err := readJSON(r)
 	if err != nil {
@@ -387,6 +416,10 @@ func (s *Server) questionStart(w http.ResponseWriter, r *http.Request) error {
 // whole-quiz clock once) and answers with the remaining times. A notice for
 // an answered question, for a question that is not the student's next one,
 // or a repeated notice (a page reload) does not restart any clock.
+//
+// The reply also holds the question itself (new in the Go version). This is
+// the only way to get a question, so nobody can read it before its clock
+// starts. A question that is still ahead is not given.
 func (s *Server) startQuestion(rawUserID, rawQuestionID any) (int, map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -398,13 +431,16 @@ func (s *Server) startQuestion(rawUserID, rawQuestionID any) (int, map[string]an
 	if !ok {
 		return http.StatusNotFound, errorReply(s.translations["server_user_not_found"]), nil
 	}
+	if s.waitsForApprovalLocked(user) {
+		return http.StatusForbidden, errorReply(s.translations["not_approved_yet"]), nil
+	}
 	question, ok := s.quiz.QuestionByID(rawQuestionID)
 	if !ok {
 		return http.StatusNotFound, errorReply(s.translations["server_question_not_found"]), nil
 	}
 	questionID := question.ID()
 	if _, answered := s.answerResults[userID][questionID]; answered {
-		return http.StatusOK, map[string]any{"status": "success"}, nil
+		return http.StatusOK, s.questionReplyLocked(question), nil
 	}
 	if unanswered := s.unansweredQuestionIDsLocked(userID); len(unanswered) == 0 || unanswered[0] != questionID {
 		return http.StatusOK, map[string]any{"status": "success"}, nil
@@ -430,9 +466,25 @@ func (s *Server) startQuestion(rawUserID, rawQuestionID any) (int, map[string]an
 		"total_points":    s.totalPointsLocked(),
 		"question_points": points(question.Points()),
 	})
-	reply := map[string]any{"status": "success"}
+	reply := s.questionReplyLocked(question)
 	maps.Copy(reply, s.remainingTimesLocked(userID, questionID, now))
 	return http.StatusOK, reply, nil
+}
+
+// questionReplyLocked is a question-start reply with the question and the keys
+// of its pictures. The caller holds mu.
+func (s *Server) questionReplyLocked(question quiz.Question) map[string]any {
+	reply := map[string]any{"status": "success", "question": clientQuestion(s.quiz, question)}
+	pictures := map[string]lockedPicture{}
+	for _, path := range questionPictures(question) {
+		if picture, ok := s.lockPicture(path); ok {
+			pictures[path] = picture
+		}
+	}
+	if len(pictures) > 0 {
+		reply["pictures"] = pictures
+	}
+	return reply
 }
 
 // submission is one POST /api/submit-answer while it is handled.
@@ -566,6 +618,11 @@ func (s *Server) submitLocked(sub *submission) (int, map[string]any, *checkJob, 
 	user, ok := s.users[userID]
 	if !ok {
 		return http.StatusNotFound, errorReply(s.translations["server_user_not_found"]), nil, nil
+	}
+	// Python took answers from a student who waits for the approval. The reply
+	// can hold the right answer, so it must wait too.
+	if s.waitsForApprovalLocked(user) {
+		return http.StatusForbidden, errorReply(s.translations["not_approved_yet"]), nil, nil
 	}
 	if kind := pyval.KindOf(sub.rawQuestionID); kind == pyval.KindList || kind == pyval.KindDict {
 		return 0, nil, nil, fmt.Errorf("unhashable type: '%s'", kind) // answer_results[...].get(question_id)

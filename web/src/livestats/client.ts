@@ -1,13 +1,18 @@
 import { roundPoints } from '../shared/points';
+import { adminSession, type AdminSession } from '../shared/session';
 import { normalizeStatsData, totalPointsOf, type LiveQuestion, type LiveStats } from './stats';
 import { TEXTS } from './texts';
 
 // The live stats page's connection, translated from the LiveStatsClient class of
 // Python's templates/live_stats.html: the same messages and the same reconnect rules.
+// New in the Go version: the page needs the admin session, because the messages
+// have the right answers. It logs in like the review page.
 
 export type Filter = 'all' | 'inProgress' | 'completed';
 
 export interface LiveView {
+  phase: 'starting' | 'login' | 'stats';
+  loginError: string;
   status: { visible: boolean; kind: 'connected' | 'disconnected' | 'connecting'; text: string };
   filter: Filter;
   users: Record<string, string>; // user id -> name
@@ -38,8 +43,11 @@ export class LiveStatsClient {
   private readonly reconnectDelay = 1000;
   private reconnectAttempts = 0;
   private socket: SocketLike | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private listeners: Array<() => void> = [];
   private state: LiveView = {
+    phase: 'starting',
+    loginError: '',
     status: { visible: false, kind: 'connecting', text: '' },
     filter: 'all',
     users: {},
@@ -52,7 +60,9 @@ export class LiveStatsClient {
 
   constructor(
     private readonly url: string,
+    private readonly trusted: boolean,
     private readonly openSocket: (url: string) => SocketLike = (address) => new WebSocket(address) as unknown as SocketLike,
+    private readonly session: () => Promise<AdminSession> = adminSession,
   ) {}
 
   subscribe = (listener: () => void) => {
@@ -69,14 +79,51 @@ export class LiveStatsClient {
     this.listeners.slice().forEach((listener) => listener());
   }
 
-  start() {
-    this.connect();
+  async start() {
     // A ping every 30 seconds keeps the connection alive
     setInterval(() => {
       if (this.socket && this.socket.readyState === OPEN) {
         this.socket.send(JSON.stringify({ type: 'ping' }));
       }
     }, 30000);
+    // A trusted address needs no key, and a session from another admin page is enough
+    if (this.trusted || (await this.session()) !== 'none') this.openStats();
+    else this.update({ phase: 'login' });
+  }
+
+  login = async (masterKey: string) => {
+    this.update({ loginError: '' });
+    try {
+      const response = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ master_key: masterKey }),
+        credentials: 'same-origin',
+      });
+      if (response.ok) {
+        this.openStats();
+        return;
+      }
+      const reply = await response.json().catch(() => ({}));
+      this.update({ loginError: String(reply.error || TEXTS.loginFailed) });
+    } catch (error) {
+      this.update({ loginError: TEXTS.connectionError });
+    }
+  };
+
+  private openStats() {
+    this.reconnectAttempts = 0;
+    this.update({ phase: 'stats' });
+    this.connect();
+  }
+
+  // The server refused the socket. It forgets the sessions when it starts
+  // again: then the page asks for the key instead of trying forever.
+  private async loginIfSessionEnded() {
+    if (this.trusted || (await this.session()) !== 'none' || this.state.phase !== 'stats') return;
+    clearTimeout(this.reconnectTimer);
+    this.hideStatus();
+    this.update({ phase: 'login' });
   }
 
   setFilter = (filter: Filter) => this.update({ filter });
@@ -86,7 +133,9 @@ export class LiveStatsClient {
     try {
       const socket = this.openSocket(this.url);
       this.socket = socket;
+      let opened = false;
       socket.onopen = () => {
+        opened = true;
         this.hideStatus();
         this.reconnectAttempts = 0;
         console.log('WebSocket connected');
@@ -102,6 +151,7 @@ export class LiveStatsClient {
         this.updateStatus('disconnected', TEXTS.disconnected);
         console.log('WebSocket disconnected');
         this.scheduleReconnect();
+        if (!opened) void this.loginIfSessionEnded();
       };
       socket.onerror = (error) => {
         console.error('WebSocket error:', error);
@@ -120,7 +170,7 @@ export class LiveStatsClient {
       this.reconnectAttempts++;
       const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
       this.updateStatus('connecting', TEXTS.reconnecting(delay / 1000, this.reconnectAttempts, this.maxReconnectAttempts));
-      setTimeout(() => this.connect(), delay);
+      this.reconnectTimer = setTimeout(() => this.connect(), delay);
     } else {
       this.updateStatus('disconnected', TEXTS.failedToReconnect);
     }

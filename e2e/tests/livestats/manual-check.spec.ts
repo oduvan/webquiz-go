@@ -1,5 +1,6 @@
 // Live stats with an answer that waits for the teacher (manual_check): the cell shows
 // ✍️ and counts as answered, not right; the teacher's verdict turns it green or red.
+import { openLiveStats } from '../../fixtures/helpers';
 import { expect, test } from '../../fixtures/quiz';
 
 test('a waiting answer shows ✍️, then the verdict', async ({ page, browser, request, launch }) => {
@@ -15,7 +16,7 @@ test('a waiting answer shows ✍️, then the verdict', async ({ page, browser, 
     },
   });
   const userId = (await (await request.post(server.url + '/api/register', { data: { username: 'Anna' } })).json()).user_id;
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await request.post(server.url + '/api/submit-answer', { data: { user_id: userId, question_id: 1, selected_answer: 'Because' } });
 
   // The manual question's column header carries ✍️, the other one does not

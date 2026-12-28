@@ -1,4 +1,5 @@
 // Port of the live stats part of tests/test_selenium_time_limits.py.
+import { openLiveStats } from '../../fixtures/helpers';
 import { EN, expect, test } from '../../fixtures/quiz';
 
 // py: tests/test_selenium_time_limits.py::test_live_stats_shows_timeout_icon
@@ -23,7 +24,7 @@ test('a timed-out question shows ⏱ and counts as answered', async ({ page, req
   });
   expect((await response.json()).timed_out).toBe(true);
 
-  await page.goto(server.url + '/live-stats/');
+  await openLiveStats(page, server.url);
   await expect(page.locator('body')).toContainText('slowstudent', { timeout: 15000 });
   const body = await page.locator('body').innerText();
   expect(body).toContain('⏱');

@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
-import type { DownloadableQuiz, NetworkURL } from '../shared/boot';
+import type { NetworkURL } from '../shared/boot';
 import { plain } from '../shared/text';
 import type { ShowMessage } from './messages';
 import type { ReviewStatus } from './review';
 import { ReviewLinks } from './StartQuizModal';
 import { T } from './texts';
-import type { PendingUser, TransferChoice, TransferFile, TransferRequest } from './types';
+import type { DownloadableQuiz, PendingUser, TransferChoice, TransferFile, TransferRequest } from './types';
 import { fieldNameToLabel, formatFileSize } from './wizard';
 
 // ---- Students waiting for approval ----

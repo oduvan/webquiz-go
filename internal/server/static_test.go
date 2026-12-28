@@ -21,8 +21,8 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// /imgs/ serves quizzes/imgs with a folder listing (aiohttp add_static with
-// show_index=True); the listing looks like aiohttp's.
+// /imgs/ serves the files of quizzes/imgs. It does not list them: Python did
+// (show_index=True), and students saw the pictures of all quizzes.
 func TestImagesFolder(t *testing.T) {
 	t.Parallel()
 	ts := testutil.StartServer(t, testutil.Options{})
@@ -31,22 +31,13 @@ func TestImagesFolder(t *testing.T) {
 	writeFile(t, filepath.Join(imgs, "b c.png"), "x")
 	writeFile(t, filepath.Join(imgs, "sub", "d.png"), "y")
 
-	wantRoot := "<html>\n<head>\n<title>Index of /.</title>\n</head>\n<body>\n<h1>Index of /.</h1>\n<ul>\n" +
-		`<li><a href="/imgs/a.png">a.png</a></li>` + "\n" +
-		`<li><a href="/imgs/b%20c.png">b c.png</a></li>` + "\n" +
-		`<li><a href="/imgs/sub">sub/</a></li>` + "\n</ul>\n</body>\n</html>"
-	for _, path := range []string{"/imgs/", "/imgs"} {
-		res := ts.GetJSON(t, path)
-		if res.Status != 200 || res.Text() != wantRoot || res.Header.Get("Content-Type") != "text/html; charset=utf-8" {
-			t.Errorf("GET %s: %d %q\n%s", path, res.Status, res.Header.Get("Content-Type"), res.Body)
-		}
-	}
-	wantSub := "<html>\n<head>\n<title>Index of /sub</title>\n</head>\n<body>\n<h1>Index of /sub</h1>\n<ul>\n" +
-		`<li><a href="/imgs/sub/d.png">d.png</a></li>` + "\n</ul>\n</body>\n</html>"
-	for _, path := range []string{"/imgs/sub", "/imgs/sub/"} {
-		if res := ts.GetJSON(t, path); res.Status != 200 || res.Text() != wantSub {
+	for _, path := range []string{"/imgs/", "/imgs", "/imgs/sub", "/imgs/sub/"} {
+		if res := ts.GetJSON(t, path); res.Status != 403 || res.Text() != "403: Forbidden" {
 			t.Errorf("GET %s: %d\n%s", path, res.Status, res.Body)
 		}
+	}
+	if res := ts.GetJSON(t, "/imgs/sub/d.png"); res.Status != 200 || res.Text() != "y" {
+		t.Errorf("a picture in a folder: %d", res.Status)
 	}
 	if res := ts.GetJSON(t, "/imgs/a.png"); res.Status != 200 || res.Text() != "png data" || res.Header.Get("Content-Type") != "image/png" {
 		t.Errorf("GET /imgs/a.png: %d %q %q", res.Status, res.Header.Get("Content-Type"), res.Body)
@@ -174,8 +165,8 @@ func TestAdminPagesBootData(t *testing.T) {
 	if boot["is_trusted_ip"] != true || boot["tunnel_public_key"] != "" {
 		t.Errorf("admin boot: %s", jsonText(boot))
 	}
-	if got := jsonText(boot["downloadable_quizzes"]); got != `[{"download_path":"https://example.com/a.zip","folder":"a/","name":"Private"}]` {
-		t.Errorf("downloadable_quizzes %s", got)
+	if strings.Contains(html, "example.com/a.zip") {
+		t.Error("the links to downloadable quizzes must not be in the page: it is sent before the login")
 	}
 	if got := jsonText(boot["network_info"]); !strings.HasPrefix(got, `{"urls":[`) {
 		t.Errorf("network_info %s", got)
@@ -194,16 +185,11 @@ func TestAdminPagesBootData(t *testing.T) {
 	if !strings.Contains(files, "<title>WebQuiz File Manager</title>") {
 		t.Errorf("files page title:\n%s", files)
 	}
-	boot = pageBoot(t, files)
-	config, _ := os.ReadFile(ts.ConfigPath)
-	if boot["config_content"] != string(config) || boot["config_path"] != ts.ConfigPath || boot["is_trusted_ip"] != true {
-		t.Errorf("files boot: %s", jsonText(boot))
-	}
-	if got := jsonText(boot["config_data"]); got != `{"extra_answers_with_users_csv":false,"language":"uk","registration":{}}` {
-		t.Errorf("config_data %s", got)
+	if got := jsonText(pageBoot(t, files)); got != `{"config":true,"is_trusted_ip":true,"wifi":false}` {
+		t.Errorf("files boot: %s", got)
 	}
 
-	if live := ts.GetJSON(t, "/live-stats/").Text(); !strings.Contains(live, "<title>WebQuiz Live Stats</title>") || jsonText(pageBoot(t, live)) != "{}" {
+	if live := ts.GetJSON(t, "/live-stats/").Text(); !strings.Contains(live, "<title>WebQuiz Live Stats</title>") || jsonText(pageBoot(t, live)) != `{"is_trusted_ip":true}` {
 		t.Errorf("live stats page:\n%s", live)
 	}
 	if table := ts.GetJSON(t, "/files/csv/x.csv").Text(); !strings.Contains(table, "<title>CSV Table - WebQuiz</title>") || jsonText(pageBoot(t, table)) != "{}" {
@@ -211,31 +197,32 @@ func TestAdminPagesBootData(t *testing.T) {
 	}
 }
 
-// The files page reads the config file each time: its form data follows the
-// file (CONFIG_DATA), and a file that is not YAML gives null form data.
-func TestFilesPageConfigData(t *testing.T) {
+// The config file is read each time: the form data follows the file
+// (CONFIG_DATA), and a file that is not YAML gives null form data.
+func TestConfigDataForTheForm(t *testing.T) {
 	t.Parallel()
 	ts := testutil.StartServer(t, testutil.Options{})
+	admin := ts.AdminClient(t, "test123")
 	write := func(text string) map[string]any {
 		t.Helper()
 		writeFile(t, ts.ConfigPath, text)
-		return pageBoot(t, ts.GetJSON(t, "/files/").Text()) // a local page: no login needed
+		return admin.GetJSON(t, "/api/admin/config").JSON(t)
 	}
 
-	boot := write("language: en\nextra_answers_with_users_csv: yes\nregistration:\n  approve: true\n  fields: [Grade]\n")
-	if got := jsonText(boot["config_data"]); got != `{"extra_answers_with_users_csv":true,"language":"en","registration":{"approve":true,"fields":["Grade"]}}` {
+	config := write("language: en\nextra_answers_with_users_csv: yes\nregistration:\n  approve: true\n  fields: [Grade]\n")
+	if got := jsonText(config["config_data"]); got != `{"extra_answers_with_users_csv":true,"language":"en","registration":{"approve":true,"fields":["Grade"]}}` {
 		t.Errorf("config_data %s", got)
 	}
-	boot = write("registration: just text\n")
-	if got := jsonText(boot["config_data"]); got != `{"extra_answers_with_users_csv":false,"language":"uk","registration":{}}` {
+	config = write("registration: just text\n")
+	if got := jsonText(config["config_data"]); got != `{"extra_answers_with_users_csv":false,"language":"uk","registration":{}}` {
 		t.Errorf("registration that is not a mapping: %s", got)
 	}
-	boot = write("")
-	if got := jsonText(boot["config_data"]); got != `{"extra_answers_with_users_csv":false,"language":"uk","registration":{}}` {
+	config = write("")
+	if got := jsonText(config["config_data"]); got != `{"extra_answers_with_users_csv":false,"language":"uk","registration":{}}` {
 		t.Errorf("empty file: %s", got)
 	}
-	boot = write("key: [unclosed\n")
-	if boot["config_content"] != "key: [unclosed\n" || boot["config_data"] != nil {
-		t.Errorf("broken YAML: %s", jsonText(boot))
+	config = write("key: [unclosed\n")
+	if config["config_content"] != "key: [unclosed\n" || config["config_data"] != nil {
+		t.Errorf("broken YAML: %s", jsonText(config))
 	}
 }

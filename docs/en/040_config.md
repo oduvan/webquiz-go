@@ -1,5 +1,28 @@
 ## Server Configuration File
 
+All settings of WebQuiz are in one text file, **`webquiz.yaml`**. WebQuiz makes this file at the first start, in the same folder as the program (see [First Run](020_first.md#files-and-folders-created)). On a Raspberry Pi with the ready-made image the file is called `server.conf` and lies in the folder `webquiz` on the `data` partition.
+
+Every section of the file is optional. If a section or a setting is not in the file, WebQuiz uses the default value.
+
+### How to Change the Settings
+
+- **In the browser.** Open the file manager and choose the **Config** tab. The **Form** view has the most common settings: the language, the extra CSV file and the registration form. The **YAML** view shows the whole file, so you can change everything there. WebQuiz checks the file before it saves it, and shows the mistakes it found. See [Config Tab](030_admin.md#config-tab).
+- **In a text editor.** Open the file in any text editor, change it and save it. WebQuiz reads the file only when it starts, so start it again after the change.
+- **On the command line.** Some settings can be given when you start the program, for example `--port 8000`. They are stronger than the file. See [Command-Line Options](020_first.md#build-from-source-and-command-line-options).
+
+The file is in YAML format. Spaces at the beginning of a line are important: a setting belongs to a section because it is moved to the right by two spaces. Use spaces, not tabs. Lines that start with `#` are comments, and WebQuiz ignores them. A new `webquiz.yaml` has examples of most sections as comments: delete the `#` and the space after it to use them.
+
+### When a Change Starts to Work
+
+| Setting | When it works after saving in the browser |
+|--------------------------------------------------|----------------------------------------|
+| `language`, `extra_answers_with_users_csv`, `registration`, `quizzes`, `tunnel`, `admin.trusted_ips` | At once |
+| `server`, `paths`, `admin.master_key`, `checker_templates` | After you start WebQuiz again |
+
+> ⚠️ **Important:** Saving the configuration in the browser starts the running quiz again from the beginning, and students have to register again. An open SSH tunnel is closed. Change the settings before the lesson, not during it. The answers that were already given stay in the CSV files.
+
+---
+
 ### Language
 
 ```
@@ -8,7 +31,8 @@ language: en
 
 - **language** — quiz interface language. Supported values: `"uk"` (Ukrainian, default) and `"en"` (English).
   This setting controls all user-facing text: registration form labels, quiz buttons, progress indicators, validation error messages, and results display.
-  Hot-reloadable — changes are applied immediately when saved via the admin panel.
+  The change works at once when you save it in the browser.
+  The admin panel, the file manager and live statistics do not change their language.
 
 ### Extra answers-with-users CSV export
 
@@ -25,8 +49,8 @@ extra_answers_with_users_csv: true
   fields configured under `registration.fields` prepended to the usual
   answer columns. This makes downstream analysis easier — you don't have to
   join the two existing CSVs yourself.
-  Default is `false`. Hot-reloadable — the change takes effect on the next
-  quiz switch or quiz restart.
+  Default is `false`. The change works at once when you save it in the
+  browser, because the running quiz starts again.
 
 ---
 
@@ -52,6 +76,7 @@ server:
 - **url_format** — URL format for displaying in the admin panel.
   Default is `"http://{IP}:{PORT}/"`. Use placeholders `{IP}` and `{PORT}`.
   Example for reverse proxy: `"http://{IP}/webquiz/"`
+  This setting changes only the text of the address, not the address where WebQuiz answers.
 
 ---
 
@@ -70,7 +95,7 @@ The `paths` section defines the location of service folders. If the specified di
 - **quizzes_dir: "quizzes"**
   Directory for storing quizzes in YAML format.
   On first launch, an example quiz `default.yaml` is created here.
-  It can also contain an **`imgs`** subfolder where images used in questions are stored.
+  It can also contain two subfolders: **`imgs`** for images used in questions, and **`attach`** for files that students can download.
 
 - **logs_dir: "logs"**
   Contains server operation logs.
@@ -96,12 +121,32 @@ The `paths` section defines the location of service folders. If the specified di
 
 ```
 admin:
-  master_key: a1
+  master_key: "my-secret-key"
+  trusted_ips:
+    - "127.0.0.1"
+    - "192.168.1.10"
 ```
 
 - **master_key** — access key to the administrative interface.
   If a key **is specified**, the administrator can open the control panel from any device on the network by entering this key.
-  If a key **is not specified**, the admin panel will be accessible **only from local addresses** (for example, `127.0.0.1` or `localhost`), and in this case, entering a key **is not required**.
+  If a key **is not specified**, the control panel works **only from the addresses in `trusted_ips`**, and no other device can use it.
+  A new `webquiz.yaml` has the key `a1`. Change it before the first lesson: everybody who reads this guide knows it.
+  Choose a key of at least 8 characters that is hard to guess. WebQuiz does not limit the number of attempts, so a program can try all keys of three or four characters in minutes.
+  If the key has only digits, put it in quotes: `master_key: "2468"`. Without quotes it is a number, and WebQuiz does not save such a file.
+  The key can also be given with `--master-key` or with the environment variable `WEBQUIZ_MASTER_KEY`. Then the key in the file is not used.
+
+- **trusted_ips** — addresses of computers that need no key.
+  Default is `["127.0.0.1"]`, the computer where WebQuiz runs. This is why the admin panel opens there without a key.
+  You can add the address of another computer, for example of your laptop. Write `127.0.0.1` in the list too, if you still want to work without a key on the computer with WebQuiz.
+  Add only addresses that always belong to the same computer. If the router gives this address to a student's device later, that device gets into the admin panel without a key.
+
+The control panel, the file manager, live statistics and the review page open only from the local network, and each of them asks for the key on every device that is not in `trusted_ips`.
+
+> **What the key protects.** Without the key nobody can switch quizzes or change files. Nobody can read the results, the logs, the configuration or the list of your quizzes, or see the right answers too early. A student gets the questions one by one: the next question comes only after the answer to the one before, and the first one only after the registration. If you turned on `approve`, the first question comes only after you approve the student.
+>
+> One thing opens without the key: a picture or an attached file, for a person who knows its exact name. So do not write an answer in the name of a file.
+>
+> ⚠️ **If you used WebQuiz 2.1.0 or older, change the key after the update.** Those versions sent the text of the configuration file, with the key in it, to any computer on the local network before the key was entered. Somebody could have read the old key. If the file also has a `token` for downloading quizzes, replace the token too.
 
 ---
 
@@ -122,7 +167,7 @@ registration:
 This section defines how users register before taking quizzes.
 
 - **approve**
-  If set to `true`, the user will not be able to start the quiz immediately after filling out the form — their request will be added to a waiting list, and the administrator must approve it manually.
+  If set to `true`, the user will not be able to start the quiz immediately after filling out the form — their request will be added to a waiting list, and the administrator must approve it manually. Until then the student's device does not get any question.
   If the value is `false`, the user can start the quiz immediately after registration.
 
 - **username_label**
@@ -151,7 +196,7 @@ This section defines how users register before taking quizzes.
 - **disabled_fields**
   Additional registration fields that are kept in the config but are not shown on the registration form. Use this to "park" fields you toggle on and off often without losing their names.
 
-  In the admin file manager (Config → Form view), every additional field shows a checkbox: uncheck it to move the field from `fields` to `disabled_fields`, check it to move the field back. Saving the form simply shuffles each field between the two lists — nothing is deleted, so you can re-enable a field in one click later.
+  In the file manager (Config → Form), every additional field shows a checkbox: uncheck it to move the field from `fields` to `disabled_fields`, check it to move the field back. Saving the form simply shuffles each field between the two lists — nothing is deleted, so you can re-enable a field in one click later.
 
 ---
 
@@ -168,7 +213,9 @@ This section allows the administrator to download quizzes from external sources 
 
 - **name** — the name of the quiz that appears in the admin panel.
 - **download_path** — link to an archive with the quiz (for example, `.zip`).
-- **folder** — the folder **inside the archive** whose contents are copied into your quizzes directory. Leave it empty to copy the whole archive.
+- **folder** — the folder **inside the archive** whose contents are copied into your quizzes directory. To copy the whole archive, write an empty value: `folder: ""`. The line itself must be there.
+
+Files with the same names in your quizzes directory are replaced.
 
 #### Private archives
 
@@ -197,7 +244,22 @@ A GitHub archive keeps everything inside one directory named after the repositor
 Two things to keep in mind:
 
 - A token is only ever sent over `https`. If `download_path` starts with `http://`, the download is refused.
-- A token written in the config file is visible to anyone who can open the Config tab of the file manager, which means anyone on your local network who has the master key. The token is never sent to the browser as part of the admin page, but the config file itself shows it.
+- A token written in the config file can be read by everybody who knows the master key or can use the computer with WebQuiz. Give the token only the rights described above, so that it can do nothing except read this one repository.
+
+---
+
+### Section `checker_templates` (optional)
+
+```
+checker_templates:
+  - name: "Exact Match"
+    code: "assert user_answer.strip() == 'expected', 'Wrong answer'"
+```
+
+Your own pieces of checker code for text questions. They appear in the quiz editor in the list **"-- Оберіть шаблон --"** (Choose a template) of a text question. How to write such code is described in [Quiz File Format](050_quiz_format.md).
+
+- **name** — the name in the list.
+- **code** — the code that is put into the question.
 
 ---
 
